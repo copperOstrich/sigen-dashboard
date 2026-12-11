@@ -2,6 +2,18 @@
 
 Release notes for each tagged version. The Docker image is tagged with the same version.
 
+## 2.5.2
+
+- **Safe behind a public web address.** A request that arrives through a reverse proxy (it carries
+  an `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `Forwarded`, `X-Real-IP` or `Via`
+  header) can view the dashboard but can't change settings, read stored keys, or upload, back up,
+  run maintenance or send test alerts, whatever address it seems to come from. Before, a proxy or
+  tunnel in the dashboard's own network (which shows up as `127.0.0.1`) counted as the home
+  network. The settings page says why it's read-only
+- README: a new section, "Reaching it away from home": a VPN, or a password-protected public
+  address through a reverse proxy, never port forwarding
+- The smoke test checks that settings, keys and changes are refused through a proxy
+
 ## 2.5.1
 
 - **The MCP server has moved to its own branch.** `mcp-server/`, its image build, its tests and the

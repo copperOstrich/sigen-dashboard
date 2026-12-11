@@ -1029,6 +1029,25 @@ thunderstorms forecast tomorrow 2 to 5 pm), `DEMO_HISTORY_DAYS`.
 
 Signs: `grid` positive = buying, negative = selling. `battery` positive = charging.
 
+## Reaching it away from home
+
+The dashboard has no login of its own; anyone who can reach it can see your energy data, and from
+your home network can change its settings. So don't port-forward it. Two safer ways:
+
+* **A VPN to your home network** (Tailscale, UniFi Teleport, WireGuard): open it on your phone as
+  if you were home. The most private option, with nothing published.
+* **A public web address through a reverse proxy**, for example a small web server you already
+  have that reaches the NAS over Tailscale and serves the dashboard over HTTPS. Put a password on
+  it at the proxy (Apache `AuthType Basic`, Nginx `auth_basic` or Caddy `basic_auth`), as the data
+  shows when you're home or away.
+
+Anything that arrives through a proxy (it carries an `X-Forwarded-For`, `Forwarded`, `X-Real-IP`
+or `Via` header) can view the dashboard but can never change settings, see stored keys, or upload,
+back up or delete anything, whatever address it seems to come from. Those are only possible on
+your home network. Setting `SETTINGS_EDIT_FROM` to your home network's range (for example
+`192.168.1.0/24`) adds a second lock, and is worth doing if a tunnel or VPN container shares the
+dashboard's network.
+
 ## Troubleshooting
 
 * **"Inverter not responding"**: check Modbus TCP is enabled and saved, the IP is right,

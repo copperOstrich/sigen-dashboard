@@ -191,6 +191,27 @@ def main():
             if e.code != 403:
                 failures.append(f"a text/plain change request got {e.code}, not 403")
         print("  ok   change requests from other sites are refused")
+        # through a reverse proxy (a public web address): view only, whatever the address looks like
+        fwd = {"X-Forwarded-For": "203.0.113.9"}
+        with urllib.request.urlopen(urllib.request.Request(base + "/api/settings", headers=fwd), timeout=10) as r:
+            st = json.loads(r.read())
+        if st.get("editable") or "proxy" not in (st.get("reason") or ""):
+            failures.append(f"settings were editable through a proxy: {st.get('editable')} {st.get('reason')}")
+        for req in (urllib.request.Request(base + "/api/settings?reveal=SIGEN_HOST", headers=fwd),
+                    urllib.request.Request(base + "/api/settings", method="POST", data=b'{"changes":{"SOLAR_KWP":"1"}}',
+                                           headers={"Content-Type": "application/json", **fwd}),
+                    urllib.request.Request(base + "/api/maintenance", method="POST", data=b'{"action":"vacuum"}',
+                                           headers={"Content-Type": "application/json", "Via": "1.1 proxy"})):
+            try:
+                urllib.request.urlopen(req, timeout=10)
+                failures.append(f"{req.get_method()} {req.full_url} was allowed through a proxy")
+            except urllib.error.HTTPError as e:
+                if e.code != 403:
+                    failures.append(f"{req.get_method()} {req.full_url} through a proxy got {e.code}, not 403")
+        with urllib.request.urlopen(urllib.request.Request(base + "/api/live", headers=fwd), timeout=10) as r:
+            if r.status != 200:
+                failures.append("the dashboard itself didn't load through a proxy")
+        print("  ok   through a proxy the dashboard can be viewed but nothing can be changed or revealed")
     finally:
         proc.terminate()
         try:

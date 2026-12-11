@@ -78,7 +78,14 @@ class Api(BaseHTTPRequestHandler):
         self._headers(code, "application/json", {"Content-Length": str(len(body))})
         self.wfile.write(body)
 
+    # Headers a reverse proxy adds. A request carrying any of them came in from somewhere else (a
+    # public web address, a tunnel), even if it seems to come from this machine or the home network.
+    PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Forwarded", "X-Real-IP", "Via")
+
     def _settings_access(self):
+        if any(self.headers.get(h) for h in self.PROXY_HEADERS):
+            return False, ("this page was opened through a proxy or public web address; open the dashboard "
+                           "on your home network to change settings")
         return settings_page.access(self.client_address[0], SETTINGS_EDIT_FROM)
 
     def _settings_get(self, q):
