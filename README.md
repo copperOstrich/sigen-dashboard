@@ -1043,7 +1043,9 @@ your home network can change its settings. So don't port-forward it. Two safer w
 
 Anything that arrives through a proxy (it carries an `X-Forwarded-For`, `Forwarded`, `X-Real-IP`
 or `Via` header) can view the dashboard but can never change settings, see stored keys, or upload,
-back up or delete anything, whatever address it seems to come from. Those are only possible on
+back up or delete anything, whatever address it seems to come from. It also doesn't get anything
+that identifies you: your location, the inverter's serial number and network address, your car,
+nearby fuel stations, your retailer site, setting values or the raw readings. Those are only possible on
 your home network. Setting `SETTINGS_EDIT_FROM` to your home network's range (for example
 `192.168.1.0/24`) adds a second lock, and is worth doing if a tunnel or VPN container shares the
 dashboard's network.

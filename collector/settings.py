@@ -490,8 +490,9 @@ def access(client, rule):
 
 
 # ---------------------------------------------------------------- what the page gets
-def describe(file_path, file_values, container_env, live_env, editable):
-    """Every setting with its current value and where it came from; masked unless `editable`."""
+def describe(file_path, file_values, container_env, live_env, editable, hide_all=False):
+    """Every setting with its current value and where it came from; masked unless `editable`.
+    hide_all: through a public web address, every value is hidden, not just the sensitive ones."""
     def entry(s, key):
         if key in file_values:
             value, source = file_values[key], "file"
@@ -507,7 +508,7 @@ def describe(file_path, file_values, container_env, live_env, editable):
             e["set"] = bool(value)
             e["hint"] = ("•••• " + value[-4:] if len(value) >= 8 else "••••") if (value and editable) else ""
             e["value"] = None
-        elif s.get("sensitive") and not editable:
+        elif (s.get("sensitive") and not editable) or (hide_all and value not in (None, "")):
             e["set"], e["value"], e["masked"] = bool(value), None, True
         return e
 

@@ -46,6 +46,28 @@ from registers import (EMS_WORK_MODE, INVERTER, MAX_PV_STRINGS, ON_OFF_GRID, PLA
 
 
 # ---------------------------------------------------------------- HTTP
+
+def redact_public(path, obj):
+    """What a visitor through a public web address (a reverse proxy) shouldn't see: anything that
+    identifies the household or points at its network. The energy figures stay."""
+    if not isinstance(obj, dict):
+        return obj
+    o = json.loads(json.dumps(obj))
+    if path in ("/api/live", "/api/stream"):
+        if "target" in o:
+            o["target"] = None                      # the inverter's address on the home network
+        if isinstance(o.get("system"), dict):
+            o["system"]["serial"] = None
+    elif path == "/api/weather":
+        o["location"] = None                        # the site's coordinates and place name
+    elif path == "/api/ev" and isinstance(o.get("fuel"), dict):
+        f = o["fuel"]
+        f.update(ev_model="your car", car="the petrol car", exclude=None,
+                 stations=[{} for _ in (f.get("stations") or [])])   # nearby stations give away the suburb
+    elif path == "/api/prices":
+        o["site"] = None                            # the retailer's site and meter reference
+    return o
+
 class Api(BaseHTTPRequestHandler):
     server_version = "SigenDash/" + VERSION
     collector = None
@@ -74,6 +96,8 @@ class Api(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _json(self, obj, code=200):
+        if self._away():
+            obj = redact_public(urlparse(self.path).path, obj)
         body = json.dumps(obj, separators=(",", ":")).encode()
         self._headers(code, "application/json", {"Content-Length": str(len(body))})
         self.wfile.write(body)
@@ -82,8 +106,12 @@ class Api(BaseHTTPRequestHandler):
     # public web address, a tunnel), even if it seems to come from this machine or the home network.
     PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Forwarded", "X-Real-IP", "Via")
 
+    def _away(self):
+        """True when the request came through a reverse proxy, such as a public web address."""
+        return any(self.headers.get(h) for h in self.PROXY_HEADERS)
+
     def _settings_access(self):
-        if any(self.headers.get(h) for h in self.PROXY_HEADERS):
+        if self._away():
             return False, ("this page was opened through a proxy or public web address; open the dashboard "
                            "on your home network to change settings")
         return settings_page.access(self.client_address[0], SETTINGS_EDIT_FROM)
@@ -97,7 +125,7 @@ class Api(BaseHTTPRequestHandler):
             if not editable:
                 return self._json({"error": "Settings can only be read from your home network"}, 403)
             return self._json({"key": reveal, "value": fv.get(reveal, CONTAINER_ENV.get(reveal, ""))})
-        out = settings_page.describe(path, fv, CONTAINER_ENV, os.environ, editable)
+        out = settings_page.describe(path, fv, CONTAINER_ENV, os.environ, editable, hide_all=self._away())
         out.update(reason=why, version=VERSION, client=self.client_address[0] if editable else None)
         return self._json(out)
 
@@ -329,6 +357,29 @@ class Api(BaseHTTPRequestHandler):
         self._headers(204, "text/plain", {"Access-Control-Allow-Methods": "GET, OPTIONS",
                                           "Access-Control-Allow-Headers": "*"})
 
+    def do_HEAD(self):
+        """Headers only (curl -I, uptime checkers): the GET answer without its body."""
+        if urlparse(self.path).path == "/api/stream":
+            return self._headers(200, "text/event-stream")
+        real = self.wfile
+
+        class HeadersOnly:
+            sent = False
+
+            def write(self, b):
+                if not self.sent:  # the first write is the status line and headers
+                    self.sent = True
+                    return real.write(b)
+                return len(b)
+
+            def flush(self):
+                real.flush()
+        self.wfile = HeadersOnly()
+        try:
+            self.do_GET()
+        finally:
+            self.wfile = real
+
     def do_GET(self):
         url = urlparse(self.path)
         q = parse_qs(url.query)
@@ -451,6 +502,8 @@ class Api(BaseHTTPRequestHandler):
             if url.path in ("/api/ev", "/api/ev-sessions", "/api/ev-log"):
                 return self._ev(url.path, q)
             if url.path == "/api/debug":
+                if self._away():  # raw registers include the serial number: home network only
+                    return self._json({"error": "The raw readings are only available on your home network"}, 403)
                 raw = json.loads(json.dumps(self.collector.raw, default=str))
                 for dev in ("plant", "inverter"):
                     for k, v in list((raw.get(dev) or {}).items()):
@@ -595,7 +648,8 @@ class Api(BaseHTTPRequestHandler):
                     payload = b": keepalive\n\n"
                 else:
                     seen = c.version
-                    payload = b"data: " + json.dumps(c.state, separators=(",", ":")).encode() + b"\n\n"
+                    state = redact_public("/api/stream", c.state) if self._away() else c.state
+                    payload = b"data: " + json.dumps(state, separators=(",", ":")).encode() + b"\n\n"
             self.wfile.write(payload)
             self.wfile.flush()
 

@@ -212,6 +212,38 @@ def main():
             if r.status != 200:
                 failures.append("the dashboard itself didn't load through a proxy")
         print("  ok   through a proxy the dashboard can be viewed but nothing can be changed or revealed")
+        # ... and nothing that identifies the household or its network is sent
+        def pget(path):
+            with urllib.request.urlopen(urllib.request.Request(base + path, headers=fwd), timeout=30) as r:
+                return json.loads(r.read())
+        live, home = pget("/api/live"), json.loads(get(base, "/api/live")[1])
+        if live.get("target") or (live.get("system") or {}).get("serial"):
+            failures.append(f"identifying details through a proxy: {live.get('target')} {(live.get('system') or {}).get('serial')}")
+        if not home.get("target") or not live.get("power"):
+            failures.append("the redacted live data lost its readings, or the home view lost its details")
+        if pget("/api/weather").get("location") is not None:
+            failures.append("the site's location was sent through a proxy")
+        fu = pget("/api/ev?days=7").get("fuel") or {}
+        if any(s.get("name") or s.get("address") for s in fu.get("stations") or []) or fu.get("ev_model") not in (None, "your car"):
+            failures.append(f"car or nearby stations sent through a proxy: {fu.get('ev_model')}")
+        if pget("/api/prices").get("site") is not None:
+            failures.append("the retailer site was sent through a proxy")
+        st = pget("/api/settings")
+        shown = [x["key"] for g in st["groups"] for x in g["settings"] if x.get("value") not in (None, "")]
+        if shown:
+            failures.append(f"setting values shown through a proxy: {shown[:5]}")
+        try:
+            pget("/api/debug")
+            failures.append("raw readings were available through a proxy")
+        except urllib.error.HTTPError as e:
+            if e.code != 403:
+                failures.append(f"/api/debug through a proxy got {e.code}, not 403")
+        print("  ok   through a proxy: no serial, addresses, location, car, stations or setting values")
+        for path in ("/", "/api/live"):
+            with urllib.request.urlopen(urllib.request.Request(base + path, method="HEAD"), timeout=10) as r:
+                if r.status != 200 or r.read():
+                    failures.append(f"HEAD {path}: {r.status}, or a body was sent")
+        print("  ok   HEAD requests answer with headers only")
     finally:
         proc.terminate()
         try:

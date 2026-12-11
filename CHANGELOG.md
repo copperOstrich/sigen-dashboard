@@ -2,6 +2,19 @@
 
 Release notes for each tagged version. The Docker image is tagged with the same version.
 
+## 2.5.3
+
+- **Nothing that identifies you through a public web address.** Through a reverse proxy, the
+  dashboard keeps its energy figures but leaves out:
+  - the site's coordinates and place name (weather)
+  - the inverter's serial number and its address on your network (live data and live stream)
+  - the car models and nearby fuel stations, which give away the suburb (car charging)
+  - the retailer site and meter reference (prices)
+  - every setting's value, not just the sensitive ones
+  - the raw register readings (`/api/debug`), which are refused outright
+- **HEAD requests** (`curl -I`, uptime checkers) now get a proper answer instead of 501
+- The smoke test checks all of the above, and that the pages show no blanks or errors
+
 ## 2.5.2
 
 - **Safe behind a public web address.** A request that arrives through a reverse proxy (it carries
