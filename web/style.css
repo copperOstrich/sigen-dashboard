@@ -752,3 +752,4 @@ details.how p { margin: 6px 0 0; }
 /* stretches filled in after the collector was off */
 .est-band { fill: color-mix(in srgb, var(--ink) 6%, transparent); stroke: none; }
 .est-label { font-size: 11px; fill: var(--ink-3); font-style: italic; }
+.trend-sub { margin: 6px 0 2px; gap: 6px 14px; } .trend-sub b { font-weight: 600; margin-right: 4px; }

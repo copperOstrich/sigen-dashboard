@@ -463,7 +463,7 @@ class Api(BaseHTTPRequestHandler):
                     "pv": [daily[d]["pv"] if d in daily else None for d in all_days],
                     "stats": {k: {f: [r1((stats.get(d, {}).get(k) or {}).get(f)) for d in all_days]
                                   for f in ("min", "avg", "max")}
-                              for k in ("insulation", "soh", "battery_temp", "inverter_temp", "grid_voltage", "soc")},
+                              for k in ("insulation", "soh", "battery_temp", "inverter_temp", "grid_voltage", "grid_frequency", "soc")},
                     "insulation_limits": {"warn": INSULATION_WARN, "min": INSULATION_MIN},
                     "pv_index": self._pv_index(all_days, days),
                 })

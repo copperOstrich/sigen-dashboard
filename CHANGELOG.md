@@ -2,6 +2,17 @@
 
 Release notes for each tagged version. The Docker image is tagged with the same version.
 
+## 2.6.0
+
+- **Grid voltage and frequency over time.** System > Health > Over time has a new **Grid** view
+  with two charts, one above the other:
+  - **Voltage:** each day's highest, average and lowest, against the 253 V upper limit (230 V
+    +10%), above which the inverter turns its exports down
+  - **Frequency:** each day's highest and lowest, against the grid's normal 49.85 to 50.15 Hz band
+- The collector now records each day's grid frequency (voltage was already recorded), skipping
+  readings that can't be real, such as when off grid. Frequency history starts from this version
+- The trend charts can now show two charts in one view, each with its own heading and legend
+
 ## 2.5.3
 
 - **Nothing that identifies you through a public web address.** Through a reverse proxy, the

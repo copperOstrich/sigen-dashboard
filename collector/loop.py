@@ -411,6 +411,10 @@ class Collector:
                 "soh": p.get("battery_soh"), "soc": p.get("battery_soc"),
                 "battery_temp": inv.get("battery_max_temp", p.get("battery_avg_cell_temp")),
                 "inverter_temp": inv.get("pcs_temp"), "grid_voltage": inv.get("phase_a_voltage")}
+        f = inv.get("grid_frequency")
+        vals["grid_frequency"] = f if f is not None and 45 < f < 55 else None  # off grid or a misread: skip
+        v = vals["grid_voltage"]
+        vals["grid_voltage"] = v if v is not None and 150 < v < 300 else None
         for k, v in vals.items():
             if v is None:
                 continue
@@ -584,7 +588,8 @@ def start_simulator(store):
                 "soc": [min(s), max(s), sum(s) / len(s), 1],
                 "battery_temp": [21 + 3 * rnd("bt"), 26 + 5 * rnd("bt2"), 24 + 3 * rnd("bt3"), 1],
                 "inverter_temp": [24 + 4 * rnd("it"), 42 + 14 * (1 - rnd("cloud")), 33 + 6 * rnd("it2"), 1],
-                "grid_voltage": [236 + 3 * rnd("gv"), 248 + 4 * rnd("gv2"), 242 + 2 * rnd("gv3"), 1]})
+                "grid_voltage": [236 + 3 * rnd("gv"), 248 + 4 * rnd("gv2"), 242 + 2 * rnd("gv3"), 1],
+                "grid_frequency": [49.86 + 0.08 * rnd("gf"), 50.06 + 0.1 * rnd("gf2"), 49.99 + 0.02 * rnd("gf3"), 1]})
     srv = simulator.Server(("127.0.0.1", 0), simulator.Handler)
     if fill and tracker:
         tracker.save()

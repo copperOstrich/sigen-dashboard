@@ -726,7 +726,7 @@ Ten panels; related things share a panel, with tabs. Each panel remembers the ta
 * **History**: Power · Days · Months · Always-on
 * **Solar**: Strings · Limits · Long term (solar vs weather)
 * **Money**: Payback · Plans · Trading (opens on Payback)
-* **System**: Status · Health (inverter temperature and insulation over time)
+* **System**: Status · Health (inverter temperature, insulation, and grid voltage and frequency over time)
 
 Battery and System show all their tabs together when the panel is wide enough (Full width in
 Arrange panels). Battery keeps one height whichever tab is showing.

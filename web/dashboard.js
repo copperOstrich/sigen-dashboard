@@ -598,7 +598,7 @@
   ];
   const trCache = {};
   function trendSeries(m, d, t) {
-    let series = [], opts = {}, note = "", empty = null;
+    let series = [], opts = {}, note = "", empty = null, r2 = null;
     if (m === "pvidx") {
       const pi = d.pv_index || {};
       if (!pi.enabled) return { empty: `Solar vs weather ${pi.reason || "isn't available yet"}.`,
@@ -626,6 +626,29 @@
         { key: "alarm", label: `Alarm (${L.min} MΩ)`, color: "var(--bad)", dash: "6 4", values: t.map(() => L.min) }];
       opts = { yMin: 0, yFmt: (v) => `${v} MΩ`, tipFmt: (v) => (v == null ? "–" : `${v.toFixed(3)} MΩ`) };
       note = "Insulation resistance between the solar wiring and earth. Dips on wet mornings are normal; a lowest-each-day line creeping down over weeks is worth an installer's look before it reaches the alarm level.";
+    } else if (m === "grid") {
+      // two charts: voltage, then frequency underneath (on one they tangle)
+      const gv = d.stats.grid_voltage || { min: [], avg: [], max: [] }, gf = d.stats.grid_frequency || { min: [], avg: [], max: [] };
+      const vv = [...gv.min, ...gv.max].filter((x) => x != null), fv = [...gf.min, ...gf.max].filter((x) => x != null);
+      series = [
+        { key: "vmax", label: "Highest each day", color: "var(--grid)", values: gv.max },
+        { key: "vavg", label: "Daily average", color: "var(--grid)", dash: "2 3", values: gv.avg },
+        { key: "vmin", label: "Lowest each day", color: "var(--grid)", values: gv.min },
+        { key: "warn", label: "253 V limit", color: "var(--warn)", dash: "6 4", values: t.map(() => 253) }];
+      opts = { yMin: Math.floor(Math.min(225, ...vv) / 5) * 5, yMax: Math.ceil(Math.max(256, ...vv) / 5) * 5,
+        yFmt: (x) => `${x} V`, tipFmt: (x) => (x == null ? "–" : `${x.toFixed(1)} V`), height: 200, title: "Voltage" };
+      const lo = Math.min(49.85, ...fv), hi = Math.max(50.15, ...fv);
+      r2 = { title: "Frequency, Hz", series: [
+          { key: "fmax", label: "Highest each day", color: "var(--solar)", values: gf.max },
+          { key: "fmin", label: "Lowest each day", color: "var(--solar)", dash: "4 3", values: gf.min },
+          { key: "band", label: "Normal band (49.85–50.15 Hz)", color: "var(--warn)", dash: "6 4", values: t.map(() => 50.15) },
+          { key: "band2", label: "", color: "var(--warn)", dash: "6 4", values: t.map(() => 49.85) }],
+        opts: { yMin: Math.floor(lo * 20) / 20, yMax: Math.ceil(hi * 20) / 20, height: 150,
+          yFmt: (x) => x.toFixed(2), tipFmt: (x) => (x == null ? "–" : `${x.toFixed(3)} Hz`) } };
+      note = "Grid voltage and frequency at your connection each day, from the inverter. " +
+        "Voltage should stay between 216 and 253 V (230 V +10%/−6%); a highest-each-day line pushing past 253 V means the local network is running high, " +
+        "which makes the inverter turn its exports down to bring the voltage back, so it's worth raising with your network. " +
+        "Frequency is the same across the whole grid and normally stays within 49.85 to 50.15 Hz; a dip below that marks a big generator or link tripping somewhere in the eastern states.";
     } else if (m === "battery") {
       const v = d.stats.soh.avg.filter((x) => x != null);
       const lo = v.length ? Math.floor(Math.min(...v) - 1) : 90;
@@ -643,7 +666,7 @@
       opts = { yFmt: (x) => `${x}°`, tipFmt: (x) => (x == null ? "–" : `${x.toFixed(1)} °C`) };
       note = "Inverter temperature each day. Summer peaks are expected; a steady rise against similar weather can mean poor airflow around it, which makes it hold back power on hot days.";
     }
-    return { series, opts, note, empty };
+    return { series, opts, note, empty, second: r2 };
   }
   function drawTrend(tr) {
     const d = trCache[tr.days], box = $(tr.id);
@@ -657,10 +680,22 @@
     lg.innerHTML = ""; chart.innerHTML = "";
     $(tr.id + "-note").textContent = r.note;
     if (r.empty) { chart.append(el("div", { class: "empty", text: r.empty })); return; }
-    for (const s of r.series) lg.append(el("span", { class: "legend-item" }, el("span", { class: "sw" + (s.dash ? " dash" : ""), style: `border-color:${s.color}` }), s.label));
-    const hasData = r.series.some((s) => (s.values || []).some((v) => v != null && s.key !== "warn" && s.key !== "alarm"));
-    C.lineChart(chart, { t, series: r.series, height: 240, gapSeconds: 86400 * 3, tipTitle: dayTitle,
-      emptyText: "Not enough readings yet.", ariaLabel: `Trend over ${tr.days} days`, ...r.opts });
+    const legend = (box, list) => { for (const s of list) if (s.label) box.append(el("span", { class: "legend-item" }, el("span", { class: "sw" + (s.dash ? " dash" : ""), style: `border-color:${s.color}` }), s.label)); };
+    const refs = new Set(["warn", "alarm", "band", "band2"]);
+    const hasData = r.series.some((s) => (s.values || []).some((v) => v != null && !refs.has(s.key)));
+    const draw = (box, part) => C.lineChart(box, { t, series: part.series, height: 240, gapSeconds: 86400 * 3, tipTitle: dayTitle,
+      emptyText: "Not enough readings yet.", ariaLabel: `${part.opts.title || "Trend"} over ${tr.days} days`, ...part.opts });
+    if (r.second) {
+      // two stacked charts, each with its own heading and legend
+      lg.innerHTML = "";
+      const a = el("div"), b = el("div");
+      const head = (title, list) => { const h = el("div", { class: "legend trend-sub" }, el("b", { text: title })); legend(h, list); return h; };
+      chart.append(head(r.opts.title, r.series), a, head(r.second.title, r.second.series), b);
+      draw(a, r); draw(b, r.second);
+    } else {
+      legend(lg, r.series);
+      draw(chart, r);
+    }
     if (!hasData) { chart.innerHTML = ""; chart.append(el("div", { class: "empty", text: "This builds up from the first day of readings; check back in a few days." })); }
   }
   function drawTrends() { TRENDS.forEach(drawTrend); }
