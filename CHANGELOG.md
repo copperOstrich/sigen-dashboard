@@ -2,6 +2,15 @@
 
 Release notes for each tagged version. The Docker image is tagged with the same version.
 
+## 2.7.1
+
+- **Car charging on phones uses the full width.** The calendar's squares now fill the panel
+  exactly: the whole year on a wide screen, and on a phone the latest weeks that fit at a size
+  that's easy to tap (about the last four or five months), with no sideways scrolling and the
+  Mon/Wed/Fri labels always visible. The recent sessions table spans the full width on a phone too
+- **Tap a day** on the calendar (phones have no hover): its kWh, solar share and cost show in the
+  line beneath it, and stay there across refreshes
+
 ## 2.7.0
 
 - **Car charging, redesigned.** The 48-hour timeline is replaced by:

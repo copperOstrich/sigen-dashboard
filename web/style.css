@@ -537,7 +537,7 @@ dialog .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16
 .ev-sessions td, .ev-sessions th { white-space: nowrap; }
 .ev-grid > * { min-width: 0; }
 @media (max-width: 560px) {
-  table.ev-sessions { display: block; overflow-x: auto; max-width: 100%; font-size: 13px; }
+  table.ev-sessions { font-size: 13.5px; }   /* the wide columns are hidden, so it fits the width */
 }
 
 /* ---------------------------------------------------------------- appliances, limits, wear (1.11) */
@@ -747,7 +747,9 @@ details.how p { margin: 6px 0 0; }
 
 /* car charging: summary tiles and the year calendar */
 .today.ev-stats { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)) !important; row-gap: 12px; margin: 12px 0 14px; }
-.ev-cal-wrap { overflow-x: auto; }
+.ev-cal-wrap { overflow: hidden; }
+.ev-cal rect { cursor: pointer; }
+.ev-cal rect.picked { stroke: var(--ink); stroke-width: 1.5; }
 .ev-cal svg { display: block; }
 .ev-cal .tick { fill: var(--ink-3); font: 400 11px var(--font); }
 .ev-cal rect.ev-cal-old { opacity: 0.45; }

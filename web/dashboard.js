@@ -890,16 +890,20 @@
 
   // a year of charging, a square a day (like GitHub's contribution graph), coloured by kWh
   const EV_STEPS = ["var(--ev-0)", "var(--ev-1)", "var(--ev-2)", "var(--ev-3)", "var(--ev-4)"];
+  let evPicked = null;   // the day tapped on the calendar, kept across redraws
   function drawEvCalendar() {
     const c = evData && evData.calendar, box = $("ev-cal");
     if (!c || !box) return;
-    const days = c.days || [], st = c.steps || [5, 15, 30];
+    const st = c.steps || [5, 15, 30];
     const level = (k) => (k == null || k < 0.05 ? 0 : k < st[0] ? 1 : k < st[1] ? 2 : k < st[2] ? 3 : 4);
-    const weeks = Math.ceil(days.length / 7), left = 30, top = 16;
-    // squares grow to fill a wide panel (11 to 18 px), and scroll sideways on a phone
-    const avail = (box.parentElement.clientWidth || 700) - left;
-    const P = Math.max(14, Math.min(22, Math.floor(avail / weeks))), G = P >= 18 ? 4 : 3, S2 = P - G;
-    const W = left + weeks * P, H = top + 7 * P;
+    const allWeeks = Math.ceil(c.days.length / 7), left = 30, top = 16;
+    // squares fill the panel's width exactly: the whole year on a wide screen, and on a phone the
+    // latest weeks that fit at a size easy to tap (about 6 months), never a sideways scroll
+    const avail = Math.max(200, (box.parentElement.clientWidth || 700) - left);
+    const weeks = Math.min(allWeeks, Math.floor(avail / 15));
+    const days = c.days.slice((allWeeks - weeks) * 7);
+    const P = Math.min(26, avail / weeks), G = P >= 18 ? 4 : 3, S2 = P - G;
+    const W = left + weeks * P - G, H = top + 7 * P - G;
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img",
       "aria-label": `Car charging each day for the last year: ${c.charging_days} charging days, ${Math.round(c.year_kwh)} kWh this year` });
     ["", "Mon", "", "Wed", "", "Fri", ""].forEach((t, r) => t && svg.append(el("text", { class: "tick", x: 0, y: top + r * P + S2 / 2 + 4, text: t })));
@@ -914,15 +918,27 @@
       const sq = el("rect", { x: left + w * P, y: top + r * P, width: S2, height: S2, rx: 2, fill: EV_STEPS[lv],
         class: d.recorded === false ? "ev-cal-old" : null });
       const when = dt.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+      const tip = d.recorded === false ? `${when}: before readings began`
+        : !lv ? `${when}: no charging`
+        : `${when}: ${d.kwh.toFixed(1)} kWh` + (d.solar_pct != null ? `, ${d.solar_pct}% from your solar` : "") + (d.cost != null ? `, $${d.cost.toFixed(2)}` : "");
+      // tap (phones have no hover) or click: the day's figures replace the line under the calendar
+      sq.addEventListener("click", () => {
+        box.querySelectorAll("rect.picked").forEach((x) => x.classList.remove("picked"));
+        sq.classList.add("picked");
+        evPicked = { day: d.day, tip };
+        $("ev-cal-sub").textContent = tip;
+      });
+      if (evPicked && evPicked.day === d.day) { sq.classList.add("picked"); evPicked.tip = tip; }
       sq.append(el("title", { text: d.recorded === false ? `${when}: before readings began`
         : !lv ? `${when}: no charging`
         : `${when}: ${d.kwh.toFixed(1)} kWh` + (d.solar_pct != null ? `, ${d.solar_pct}% from your solar` : "") + (d.cost != null ? `, $${d.cost.toFixed(2)}` : "") }));
       svg.append(sq);
     });
     box.innerHTML = ""; box.append(svg);
-    const wrap = box.parentElement;
-    wrap.scrollLeft = wrap.scrollWidth;  // on a phone, show the latest weeks first
-    $("ev-cal-sub").textContent = `${c.charging_days} charging day${c.charging_days === 1 ? "" : "s"} in the last year`;
+    const from = new Date(days[0].day + "T12:00:00").toLocaleDateString([], { month: "long" });
+    $("ev-cal-sub").textContent = evPicked && days.some((d) => d.day === evPicked.day) ? evPicked.tip
+      : `${c.charging_days} charging day${c.charging_days === 1 ? "" : "s"} in the last year` +
+        (weeks < allWeeks ? `, since ${from} shown` : "") + ". Tap a day for its figures.";
     const key = $("ev-cal-key"); key.innerHTML = "";
     const tips = ["No charging", `Under ${st[0]} kWh`, `${st[0]} to ${st[1]} kWh`, `${st[1]} to ${st[2]} kWh`, `${st[2]} kWh or more`];
     key.append("Less", ...EV_STEPS.map((f, k) => el("i", { style: `background:${f}`, title: tips[k] })), "More");
