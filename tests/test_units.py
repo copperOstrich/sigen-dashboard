@@ -845,7 +845,7 @@ class PageStructure(unittest.TestCase):
         p = P()
         p.feed((ROOT / "web" / "index.html").read_text())
         self.assertEqual(p.bad, [])
-        self.assertEqual(p.tabs["money"], ["Payback", "Plans", "Trading"])
+        self.assertEqual(p.tabs["money"], ["Payback", "Trading"])
         self.assertEqual(p.tabs["battery"], ["Now", "Health", "Over time"])
 
 

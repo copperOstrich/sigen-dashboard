@@ -252,54 +252,6 @@
   // ------------------------------------------------------------ money
   const money$ = (v, d = 0) => (v == null ? "–" : `${v < 0 ? "−" : ""}$${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d })}`);
   const mName = (m) => new Date(m + "-15T12:00:00").toLocaleDateString([], { month: "short", year: "2-digit" });
-  // ------------------------------------------------------------ what if
-  async function loadWhatIf(params) {
-    const panel = $("wi-panel");
-    const qs = params ? `?add_kwh=${encodeURIComponent(params.kwh)}&add_kw=${encodeURIComponent(params.kw)}` : "";
-    let d;
-    try { d = await S.fetchJSON("/api/whatif" + qs); } catch (e) { return; }
-    panel.hidden = !(d && d.enabled && d.plans && d.plans.length);
-    if (panel.hidden) return;
-    const a = d.assumptions;
-    if (!params) { $("wi-kwh").value = a.add_kwh; $("wi-kw").value = a.add_kw; }
-    const fmtDay = (x) => new Date(x + "T12:00:00").toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
-    $("wi-sub").textContent = `a year's cost, from ${d.days} days of your readings (${fmtDay(d.from)} to ${fmtDay(d.to)})`;
-    const money0 = (v) => (v < 0 ? `−$${Math.abs(v).toLocaleString()}` : `$${v.toLocaleString()}`);
-    const t = $("wi-table"); t.innerHTML = "";
-    t.append(el("tr", {}, el("th", { text: "Plan" }), ...d.scenarios.map((x) => el("th", { text: x.label }))));
-    for (const r of d.plans) {
-      t.append(el("tr", {}, el("td", { style: "font-family:var(--font)" }, r.name,
-        el("div", { class: "muted", style: "font-size:12px", text: r.kind === "amber" ? "battery as it ran; changes simulated" : r.kind === "tou" ? "battery charged for the peak" : "battery soaks up solar" })),
-        ...d.scenarios.map((x) => el("td", { class: d.best[x.key] === r.name ? "wi-best" : null, text: money0(r.costs[x.key]) }))));
-    }
-    // the lead: best plan now, and what each change is worth on the best plan for it
-    const best = (k) => d.plans.find((r) => r.name === d.best[k]);
-    const now = best("now"), parts = [];
-    const cur = d.plans[0] && d.plans[0].kind === "amber" ? d.plans[0] : null;
-    if (cur && now !== cur) parts.push(`${now.name} would have cost ${money0(cur.costs.now - now.costs.now)} a year less than ${cur.name.replace(/ \(.*/, "")}.`);
-    else if (cur) parts.push(`${cur.name.replace(/ \(.*/, "")} is the cheapest of these for you, by ${money0(Math.min(...d.plans.filter((r) => r !== cur).map((r) => r.costs.now)) - cur.costs.now)} a year.`);
-    const gain = (k) => now.costs.now - best(k).costs[k];
-    parts.push(`On ${now.name.replace(/ \(.*/, "")}, the battery is worth about ${money0(now.costs.no_battery - now.costs.now)} a year.`);
-    if (a.add_kwh > 0) parts.push(`Another ${a.add_kwh} kWh of battery would save about ${money0(gain("more_battery"))} a year more.`);
-    if (a.add_kw > 0) parts.push(`Another ${a.kwp ? a.add_kw + " kW of panels" : "quarter more panels"} would save about ${money0(gain("more_panels"))} a year.`);
-    $("wi-lead").textContent = parts.join(" ");
-    const c = d.check;
-    const how = `Your recorded hours are played back through a battery of ${a.usable_kwh} kWh usable (${a.charge_kw} kW in, ${a.discharge_kw} kW out, ${a.round_trip}% round trip),` +
-      " run the way each plan rewards: on time of use it also charges from the grid in the cheap hours for the dear ones; on wholesale prices it charges when power is about free and sells when feed-in pays $1/kWh or more." +
-      " It knows the next day's use and solar, so it does a little better than a real battery would." +
-      (a.export_limit_kw ? ` Exports are capped at ${a.export_limit_kw} kW.` : "") + (a.inverter_kw ? ` More panels are capped at the inverter's ${a.inverter_kw} kW.` : "") +
-      (c ? ` Check: simulated this way, your system as it is would have cost ${money0(c.simulated)} a year on wholesale prices; as it actually ran, ${money0(c.actual)}` +
-        " (the gap is partly your battery's real control, partly the model knowing the day ahead)." : "") +
-      " Costs include each plan's supply charge. The other plans are your comparison plans (Settings > Money); add a real quote to plans.json in the data folder to compare it too.";
-    const note = $("wi-note"); note.innerHTML = "";
-    note.append(d.full_year ? "A year's cost on each plan. " : `Scaled to a year from ${d.days} days, so seasons not recorded yet aren't in it. `,
-      el("details", { class: "how" }, el("summary", { text: "How this is worked out" }), el("p", { text: how })));
-  }
-  $("wi-form").addEventListener("submit", (e) => {
-    e.preventDefault();
-    loadWhatIf({ kwh: $("wi-kwh").value || 0, kw: $("wi-kw").value || 0 });
-  });
-
   async function loadMoney() {
     let d;
     try { d = await S.fetchJSON("/api/money"); } catch (e) { return; }
@@ -873,7 +825,6 @@
   // ------------------------------------------------------------ car charging (Sigen AC charger)
   const evOn = (e) => !!(e && e.enabled && (e.unit != null || e.source === "plant") && e.state_code != null);
   const evInferred = () => !!(live && live.ev && live.ev.source === "plant");
-  const EV_PLUGGED_WAIT = "color-mix(in srgb, var(--ev) 30%, var(--surface))";
   const dur = (sec) => {
     const m = Math.round((sec || 0) / 60);
     return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
@@ -919,120 +870,105 @@
     const box = $("ev-now"); box.innerHTML = "";
     const fault = e.state === "E" || e.state === "F" || (e.alarms || []).length;
     const dotCls = fault ? "fault" : e.charging ? "charging" : e.plugged ? "plugged" : "";
-    box.append(el("div", { class: "ev-state" }, el("span", { class: "dot " + dotCls }), el("span", { text: e.state_label })));
+    const ses = e.session, inferred = e.source === "plant";
+    const bits = [];
+    if (e.charging) bits.push(`${S.kw(e.power)}`);
+    if (ses && ses.kwh) bits.push(`${ses.kwh.toFixed(1)} kWh this session` + (ses.cost != null ? `, $${ses.cost.toFixed(2)} from the grid` : ""));
     if (e.since) {
       const sameDay = new Date(e.since * 1000).toDateString() === new Date().toDateString();
-      box.append(el("div", { class: "ev-since", text: `since ${sameDay ? S.time(e.since) : dayTime(e.since)}` }));
+      bits.push(`since ${sameDay ? S.time(e.since) : dayTime(e.since)}`);
     }
-    const ses = e.session;
-    if (e.charging) {
-      box.append(el("div", { class: "ev-big num" }, S.kwNum(e.power), el("small", { text: "kW" })));
-    } else if (ses) {
-      box.append(el("div", { class: "ev-big num" }, (ses.kwh || 0).toFixed(1), el("small", { text: "kWh this session" })));
-    }
+    box.append(el("div", { class: "ev-state" }, el("span", { class: "dot " + dotCls }), el("span", { text: e.state_label }),
+      bits.length ? el("span", { class: "muted", style: "font-weight:400", text: " · " + bits.join(" · ") }) : null));
     for (const a of e.alarms || []) {
       box.append(el("div", { class: "alarm" }, icon("bad"), el("div", {}, el("b", { text: a.message }), el("div", { class: "muted", style: "font-size:13px", text: a.source }))));
     }
-    const facts = el("dl", { class: "facts" });
-    const add = (k, v) => { if (v != null && v !== "") facts.append(el("dt", { text: k }), el("dd", { text: v })); };
-    const inferred = e.source === "plant";
-    $("ev-key-plugged").hidden = inferred;
-    if (ses && inferred) {
-      add("Started", `${S.time(ses.start)}, ${dur(ses.seconds)} ago`);
-      add("From the grid", ses.cost != null ? `${S.kwh(ses.grid_kwh)}, $${ses.cost.toFixed(2)}` : S.kwh(ses.grid_kwh));
-      facts.append(el("div", { class: "sep" }));
-    } else if (ses) {
-      add("Plugged in", `${S.time(ses.start)}, ${dur(ses.seconds)} ago`);
-      add("Charging time", ses.charging_s ? dur(ses.charging_s) : "not yet");
-      add("From the grid", ses.cost != null ? `${S.kwh(ses.grid_kwh)}, $${ses.cost.toFixed(2)}` : S.kwh(ses.grid_kwh));
-      facts.append(el("div", { class: "sep" }));
-    }
-    add("Charger", e.rated_power ? `${S.kw(e.rated_power, { forceKw: true })}, ${Math.round(e.rated_current)} A` : null);
-    add("Current offered to the car", e.set_current != null ? `${e.set_current.toFixed(0)} A` : null);
-    add("Supply breaker", e.breaker_current ? `${Math.round(e.breaker_current)} A` : null);
-    add("Delivered in total", e.total_kwh != null ? `${Math.round(e.total_kwh).toLocaleString()} kWh` : null);
-    box.append(facts);
     $("ev-sub").textContent = inferred ? "from the inverter's figures"
       : e.status === "offline" ? "charger not answering" : "Sigen AC charger";
     $("ev-note").hidden = !inferred;
   }
 
-  function drawEvTimeline() {
-    const box = $("ev-timeline");
-    if (!evData || $("ev-panel").hidden) return;
-    const W = Math.max(280, box.clientWidth || 600), H = 46, top = 4, bh = 22;
-    const now = Date.now() / 1000, t0 = now - 48 * 3600;
-    const x = (t) => ((Math.max(t0, Math.min(now, t)) - t0) / (now - t0)) * W;
-    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img",
-      "aria-label": "Charger state over the last 48 hours: when the car was plugged in and when it was charging" });
-    svg.append(el("rect", { class: "track", x: 0, y: top, width: W, height: bh, rx: 4 }));
-    const log = evData.log || [];
-    for (let i = 0; i < log.length; i++) {
-      const a = log[i], end = i + 1 < log.length ? log[i + 1].t : now;
-      if (end <= t0) continue;
-      const code = a.state_code;
-      const fill = code === 5 ? "var(--ev)" : code === 6 || code === 7 ? "var(--bad)" : [2, 3, 4].includes(code) ? EV_PLUGGED_WAIT : null;
-      if (!fill) continue;
-      const r = el("rect", { x: x(a.t), y: top, width: Math.max(1.5, x(end) - x(a.t)), height: bh, fill,
-        stroke: [2, 3, 4].includes(code) ? "var(--ev)" : null, "stroke-width": 0.75 });
-      r.append(el("title", { text: `${clock(Math.max(a.t, t0))} to ${clock(end)}: ${a.label || a.state}` }));
-      svg.append(r);
-    }
-    for (let h = Math.ceil(t0 / 3600) * 3600; h <= now; h += 3600) {
-      const d = new Date(h * 1000);
-      if (d.getHours() % (W < 520 ? 12 : 6)) continue;
-      const lbl = d.getHours() === 0 ? d.toLocaleDateString([], { weekday: "short" }) : d.toLocaleTimeString([], { hour: "numeric" });
-      svg.append(el("line", { x1: x(h), x2: x(h), y1: top + bh, y2: top + bh + 4, stroke: "var(--rule-strong)" }),
-        el("text", { class: "tick", x: x(h), y: H - 2, "text-anchor": "middle", text: lbl }));
-    }
+  // a year of charging, a square a day (like GitHub's contribution graph), coloured by kWh
+  const EV_STEPS = ["var(--ev-0)", "var(--ev-1)", "var(--ev-2)", "var(--ev-3)", "var(--ev-4)"];
+  function drawEvCalendar() {
+    const c = evData && evData.calendar, box = $("ev-cal");
+    if (!c || !box) return;
+    const days = c.days || [], st = c.steps || [5, 15, 30];
+    const level = (k) => (k == null || k < 0.05 ? 0 : k < st[0] ? 1 : k < st[1] ? 2 : k < st[2] ? 3 : 4);
+    const weeks = Math.ceil(days.length / 7), left = 30, top = 16;
+    // squares grow to fill a wide panel (11 to 18 px), and scroll sideways on a phone
+    const avail = (box.parentElement.clientWidth || 700) - left;
+    const P = Math.max(14, Math.min(22, Math.floor(avail / weeks))), G = P >= 18 ? 4 : 3, S2 = P - G;
+    const W = left + weeks * P, H = top + 7 * P;
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img",
+      "aria-label": `Car charging each day for the last year: ${c.charging_days} charging days, ${Math.round(c.year_kwh)} kWh this year` });
+    ["", "Mon", "", "Wed", "", "Fri", ""].forEach((t, r) => t && svg.append(el("text", { class: "tick", x: 0, y: top + r * P + S2 / 2 + 4, text: t })));
+    let lastM = -1;
+    days.forEach((d, i) => {
+      const w = Math.floor(i / 7), r = i % 7, dt = new Date(d.day + "T12:00:00");
+      if (r === 0 && dt.getMonth() !== lastM && (i === 0 || dt.getDate() <= 7)) {
+        lastM = dt.getMonth();
+        if (w < weeks - 1) svg.append(el("text", { class: "tick", x: left + w * P, y: 10, text: dt.toLocaleDateString([], { month: "short" }) }));
+      }
+      const lv = level(d.kwh);
+      const sq = el("rect", { x: left + w * P, y: top + r * P, width: S2, height: S2, rx: 2, fill: EV_STEPS[lv],
+        class: d.recorded === false ? "ev-cal-old" : null });
+      const when = dt.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+      sq.append(el("title", { text: d.recorded === false ? `${when}: before readings began`
+        : !lv ? `${when}: no charging`
+        : `${when}: ${d.kwh.toFixed(1)} kWh` + (d.solar_pct != null ? `, ${d.solar_pct}% from your solar` : "") + (d.cost != null ? `, $${d.cost.toFixed(2)}` : "") }));
+      svg.append(sq);
+    });
+    box.innerHTML = ""; box.append(svg);
+    const wrap = box.parentElement;
+    wrap.scrollLeft = wrap.scrollWidth;  // on a phone, show the latest weeks first
+    $("ev-cal-sub").textContent = `${c.charging_days} charging day${c.charging_days === 1 ? "" : "s"} in the last year`;
+    const key = $("ev-cal-key"); key.innerHTML = "";
+    const tips = ["No charging", `Under ${st[0]} kWh`, `${st[0]} to ${st[1]} kWh`, `${st[1]} to ${st[2]} kWh`, `${st[2]} kWh or more`];
+    key.append("Less", ...EV_STEPS.map((f, k) => el("i", { style: `background:${f}`, title: tips[k] })), "More");
+  }
+
+  function renderEvStats() {
+    const c = evData && evData.calendar, box = $("ev-stats");
     box.innerHTML = "";
-    box.append(svg);
+    if (!c) return;
+    const tile = (k, v, u, title) => el("div", { title: title || null }, el("div", { class: "k", text: k }),
+      el("div", { class: "v num" }, v, u ? el("small", { text: u }) : null));
+    const big = (kwh) => kwh >= 1000 ? [(kwh / 1000).toFixed(2), "MWh"] : [Math.round(kwh).toLocaleString(), "kWh"];
+    box.append(
+      tile("This month", ...big(c.month_kwh)),
+      tile("This year", ...big(c.year_kwh)),
+      tile("From your solar", c.solar_pct == null ? "–" : `${c.solar_pct}`, c.solar_pct == null ? "" : "%",
+        "Share of the last year's charging that came from your solar and battery rather than the grid"),
+      tile("Cost per 100 km", c.cost_per_100km == null ? "–" : `$${c.cost_per_100km.toFixed(2)}`, "",
+        c.cost_per_100km == null ? "Set the car's kWh per 100 km in Settings > Car and fuel"
+          : `${c.c_per_kwh}c/kWh over the last year: grid energy at what you paid, solar at what it would have earned exported`));
   }
 
   function renderEvSessions() {
     const tb = $("ev-sessions"); tb.innerHTML = "";
-    const list = (evData && evData.sessions || []).slice(0, 8);
-    const inf = evInferred();
+    const list = (evData && evData.sessions || []).slice(0, 5);
     const fu = evData && evData.fuel && evData.fuel.enabled ? evData.fuel : null;
     renderEvFuel(fu);
-    tb.append(el("tr", {}, el("th", { text: inf ? "Started" : "Plugged in" }), inf ? null : el("th", { class: "hide-sm", text: "For" }), el("th", { class: "hide-sm", text: "Charging" }),
-      el("th", { text: "kWh" }), el("th", { class: "hide-sm", text: "Grid kWh" }), el("th", { class: "hide-sm", text: "Grid cost" }),
-      fu ? el("th", { title: "Charging cost per kWh: grid energy at what you paid plus solar energy at the export price (free when negative)", text: "c/kWh" }) : null,
-      fu ? el("th", { title: `${fu.fuel_label} price used for the session, cents per litre`, text: "Fuel c/L" }) : null,
-      fu ? el("th", { class: "hide-sm", text: "Fuel equiv." }) : null, fu ? el("th", { text: "Saved" }) : null));
-    if (!list.length) {
-      tb.append(el("tr", {}, el("td", { colspan: 6, class: "muted", style: "font-family:var(--font)", text: "No charging sessions recorded yet." })));
-    }
+    tb.append(el("tr", {}, el("th", { text: "Day" }), el("th", { class: "hide-sm", text: "Time" }), el("th", { text: "kWh" }),
+      el("th", { text: "Solar", title: "Share of the session that came from your solar and battery rather than the grid" }),
+      el("th", { text: "Cost", title: "Grid energy at what you paid, plus solar at what it would have earned exported" }),
+      fu ? el("th", { class: "hide-sm", text: "Saved", title: `Against ${fu.car} on that day's fuel price` }) : null));
+    if (!list.length) tb.append(el("tr", {}, el("td", { colspan: 6, class: "muted", style: "font-family:var(--font)", text: "No charging sessions recorded yet." })));
     for (const r of list) {
-      const open = r.end == null;
-      const span = (open ? Date.now() / 1000 : r.end) - r.start;
+      const open = r.end == null, f = r.fuel || {};
+      const cost = f.charge_cost != null ? f.charge_cost : r.cost;
+      const solar = r.kwh > 0.05 ? Math.round(Math.max(0, Math.min(100, (1 - (r.grid_kwh || 0) / r.kwh) * 100))) : null;
       tb.append(el("tr", {},
-        el("td", { style: "font-family:var(--font)", title: dayTime(r.start), text: dayShort(r.start) }),
-        inf ? null : el("td", { class: "hide-sm", text: open ? `${durShort(span)} so far` : durShort(span) }),
-        el("td", { class: "hide-sm" }, r.charging_s ? durShort(r.charging_s) : el("span", { class: "tag warn", text: open ? "not yet" : "never charged" })),
+        el("td", { style: "font-family:var(--font)", title: dayTime(r.start),
+          text: new Date(r.start * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) }),
+        el("td", { class: "hide-sm muted", text: open ? `${S.time(r.start)}, charging now` : `${S.time(r.start)} – ${S.time(r.end)}` }),
         el("td", { text: (r.kwh || 0).toFixed(1) }),
-        el("td", { class: "hide-sm", text: (r.grid_kwh || 0).toFixed(1) }),
-        el("td", { class: "hide-sm", text: r.cost == null ? "–" : `$${r.cost.toFixed(2)}` }),
-        fu ? el("td", { class: open ? "muted" : null, title: r.fuel && r.fuel.charge_cost != null ? (open ? "So far: " : "") +
-            `$${r.fuel.charge_cost.toFixed(2)} for ${(r.kwh || 0).toFixed(1)} kWh` +
-            (r.fuel.solar_kwh > 0.05 ? `, including ${r.fuel.solar_kwh.toFixed(1)} kWh not from the grid at ${r.fuel.solar_c}c/kWh ` +
-              (r.fuel.solar_price_from === "interval" ? "(export price while charging)" : "(average export price over the plug-in time)") : "") : null,
-          text: r.fuel && r.fuel.charge_c_per_kwh != null ? r.fuel.charge_c_per_kwh.toFixed(1) : "–" },
-          open && r.fuel && r.fuel.charge_c_per_kwh != null ? el("span", { class: "hide-sm", text: " so far" }) : null) : null,
-        fu ? el("td", { title: r.fuel && r.fuel.price_c != null ? (r.fuel.price_from === "recorded" ? "Average price recorded that day"
-            : r.fuel.price_from === "fixed" ? "Your fixed price (no price recorded that day)" : "Nearest recorded price (none recorded that day)") : null,
-          text: r.fuel && r.fuel.price_c != null ? `${r.fuel.price_c.toFixed(1)}${r.fuel.price_from === "recorded" ? "" : "*"}` : "–" }) : null,
-        fu ? el("td", { class: "hide-sm", title: r.fuel && r.fuel.fuel_cost != null ? `${r.fuel.km} km: ${r.fuel.litres} L at ${r.fuel.price_c}c/L` +
-          (r.fuel.price_from === "recorded" ? "" : r.fuel.price_from === "fixed" ? " (your fixed price)" : " (nearest recorded price)") +
-          `; charging cost $${(r.fuel.charge_cost ?? 0).toFixed(2)} (grid $${(r.cost ?? 0).toFixed(2)} + solar $${(r.fuel.solar_cost ?? 0).toFixed(2)} at the export price)` : null,
-          text: r.fuel && r.fuel.fuel_cost != null ? `$${r.fuel.fuel_cost.toFixed(2)}` : "–" }) : null,
-        fu ? el("td", { text: r.fuel && r.fuel.saved != null ? `${r.fuel.saved < 0 ? "−" : ""}$${Math.abs(r.fuel.saved).toFixed(2)}` : "–" }) : null));
+        el("td", { text: solar == null ? "–" : solar >= 99 ? "all solar" : solar <= 1 ? "grid" : `${solar}%` }),
+        el("td", { text: cost == null ? "–" : `$${cost.toFixed(2)}`, title: f.charge_c_per_kwh != null ? `${f.charge_c_per_kwh.toFixed(1)}c/kWh` : null }),
+        fu ? el("td", { class: "hide-sm", text: f.saved != null ? `${f.saved < 0 ? "−" : ""}$${Math.abs(f.saved).toFixed(2)}` : "–" }) : null));
     }
     const links = $("ev-links"); links.innerHTML = "";
-    if (fu && list.some((r) => r.fuel && r.fuel.price_c != null && r.fuel.price_from !== "recorded")) {
-      links.append(el("span", { class: "muted", style: "flex-basis:100%;font-size:12.5px",
-        text: "* No fuel price was recorded that day, so the nearest recorded price (or your fixed price) is used." }));
-    }
     const base = S.apiBase();
     links.append(
       el("a", { href: `${base}/api/ev-sessions?format=csv&days=800`, download: "ev-charging-sessions.csv", target: "_blank", text: "Download all sessions (CSV)" }),
@@ -1041,21 +977,13 @@
 
   function renderEvFuel(fu) {
     const box = $("ev-fuel");
-    box.hidden = !fu; box.innerHTML = "";
+    box.hidden = !fu; box.textContent = "";
     if (!fu) return;
     const t = fu.totals || {};
-    const where = fu.source === "fixed" ? "your fixed price" : fu.source === "simulator" ? "simulated prices"
-      : `the average of ${(fu.stations || []).length} stations within ${fu.radius_km} km (${fu.source})`;
-    box.append(
-      el("div", { class: "ev-fuel-head" },
-        el("span", { class: "big" }, t.saved != null ? `$${Math.abs(t.saved).toFixed(2)}` : "–",
-          el("small", { text: t.saved != null && t.saved < 0 ? "more than fuel" : "saved on fuel" })),
-        el("span", { class: "muted", text: t.sessions ? `${t.sessions} session${t.sessions === 1 ? "" : "s"}, ${t.km.toLocaleString()} km, ${t.litres} L of ${fu.fuel_label}` +
-          (t.this_month ? `; $${t.this_month.toFixed(2)} this month` : "") : "No charging sessions to compare yet" })),
-      el("p", { class: "chart-note", text: `${fu.ev_model} at ${fu.ev_kwh_per_100km} kWh/100 km against ${fu.car} at ${fu.car_l_per_100km} L/100 km` +
-        (fu.price_c ? `, ${fu.fuel_label} at ${fu.price_c}c/L today (${where})` : "") +
-        `. Each session uses that day's price. Charging costs the grid energy at what you paid, plus solar energy at what it would have earned exported (free when the export price is negative).` +
-        (fu.status === "error" ? ` Fuel prices: ${fu.error}.` : "") }));
+    if (!t.sessions) { box.hidden = true; return; }
+    box.textContent = `${t.saved != null && t.saved < 0 ? "Cost" : "Saved"} $${Math.abs(t.saved || 0).toFixed(2)} ${t.saved != null && t.saved < 0 ? "more than" : "on"} fuel over ` +
+      `${t.sessions} session${t.sessions === 1 ? "" : "s"} (${t.km.toLocaleString()} km)` + (t.this_month ? `, $${t.this_month.toFixed(2)} this month` : "") +
+      `, against ${fu.car} at ${fu.car_l_per_100km} L/100 km on each day's ${fu.fuel_label} price.` + (fu.status === "error" ? ` Fuel prices: ${fu.error}.` : "");
   }
 
   async function loadEv() {
@@ -1065,7 +993,7 @@
       const labels = { 0: "starting up", 1: "not plugged in", 2: "plugged in, charger waiting", 3: "plugged in, car not drawing power",
         4: "car ready, charger waiting", 5: "charging", 6: "charger unavailable", 7: "pilot signal error" };
       for (const a of evData.log || []) a.label = labels[a.state_code] || a.state;
-      drawEvTimeline(); renderEvSessions();
+      renderEvStats(); drawEvCalendar(); renderEvSessions();
     } catch (e) { /* banner */ }
   }
 
@@ -2035,33 +1963,6 @@
   }
 
 
-  // ------------------------------------------------------------ car charging plan
-  (function evPlan() {
-    const kwh = $("ev-plan-kwh"), by = $("ev-plan-by"), out = $("ev-plan-out");
-    if (!kwh) return;
-    kwh.value = S.store.get("sigen.evplan.kwh") || kwh.value;
-    by.value = S.store.get("sigen.evplan.by") || by.value;
-    const tm = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    const day = (ts) => { const d = new Date(ts * 1000), n = new Date(); if (d.toDateString() === n.toDateString()) return "";
-      const t = new Date(n); t.setDate(n.getDate() + 1); return d.toDateString() === t.toDateString() ? " tomorrow" : ` ${d.toLocaleDateString([], { weekday: "short" })}`; };
-    $("ev-plan-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      S.store.set("sigen.evplan.kwh", kwh.value); S.store.set("sigen.evplan.by", by.value);
-      out.textContent = "Working it out…";
-      try {
-        const p = await S.fetchJSON(`/api/ev-plan?kwh=${encodeURIComponent(kwh.value)}&by=${encodeURIComponent(by.value)}`);
-        out.innerHTML = "";
-        if (!p.enabled) { out.textContent = `Can't plan yet: ${p.reason}.`; return; }
-        out.append(el("div", {}, el("b", { text: `$${p.cost.toFixed(2)}` }), ` for ${p.kwh} kWh, about ${p.avg_c}c/kWh at ${p.kw} kW` +
-          (p.solar_kwh >= 0.5 ? `, ${p.solar_kwh} kWh of it spare solar` : "") +
-          (p.saving != null && p.saving >= 0.05 ? `. Starting now instead: $${p.now_cost.toFixed(2)}.` : ".") +
-          (p.short_kwh > 0 ? ` The price forecast only reaches ${tm(p.until)}${day(p.until)}, so ${p.short_kwh} kWh is left for after that.` : "")));
-        const ul = el("ul");
-        for (const w of p.windows) ul.append(el("li", { text: `${tm(w.start)}${day(w.start)} to ${tm(w.end)}: ${w.kwh} kWh` }));
-        out.append(ul);
-      } catch (err) { out.textContent = `Couldn't plan: ${err.message}`; }
-    });
-  })();
 
   // ------------------------------------------------------------ desktop: widget switch + updates
   if (S.isDesktop) {
@@ -2129,15 +2030,15 @@
   setInterval(loadWeather, 10 * 60000);
   loadOutlook();
   setInterval(loadOutlook, 5 * 60000);
-  loadMonthly(); loadLifetime(); loadTrends(); loadMoney(); loadAppliances(); loadLimits(); loadWear(); loadBaseload(); loadTrading(); loadWhatIf();
-  setInterval(() => { loadMonthly(); loadLifetime(); loadTrends(); loadMoney(); loadLimits(); loadWear(); loadBaseload(); loadTrading(); loadWhatIf(); }, 60 * 60000);
+  loadMonthly(); loadLifetime(); loadTrends(); loadMoney(); loadAppliances(); loadLimits(); loadWear(); loadBaseload(); loadTrading();
+  setInterval(() => { loadMonthly(); loadLifetime(); loadTrends(); loadMoney(); loadLimits(); loadWear(); loadBaseload(); loadTrading(); }, 60 * 60000);
   setInterval(loadAppliances, 5 * 60000);
   setInterval(loadPrices, 5 * 60000);
   setInterval(loadHistory, 60000);
   setInterval(loadDaily, 10 * 60000);
-  window.SigenRedraw = () => { drawBaseload(); drawLimits(); drawHistory(); drawPrices(); drawStrings(); drawEvTimeline(); drawWeather(); drawOutlook(); drawMonthly(); drawLifetime(); drawTrends(); if (dailyData.length) drawDaily(); };
+  window.SigenRedraw = () => { drawBaseload(); drawLimits(); drawHistory(); drawPrices(); drawStrings(); drawEvCalendar(); drawWeather(); drawOutlook(); drawMonthly(); drawLifetime(); drawTrends(); if (dailyData.length) drawDaily(); };
   let rt;
-  new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { drawBaseload(); drawLimits(); drawHistory(); drawPrices(); drawStrings(); drawEvTimeline(); drawWeather(); drawOutlook(); drawMonthly(); drawLifetime(); drawTrends(); if (dailyData.length) drawDaily(); }, 120); })
+  new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { drawBaseload(); drawLimits(); drawHistory(); drawPrices(); drawStrings(); drawEvCalendar(); drawWeather(); drawOutlook(); drawMonthly(); drawLifetime(); drawTrends(); if (dailyData.length) drawDaily(); }, 120); })
     .observe(document.querySelector(".wrap"));
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawHistory(); drawDaily(); });
 })();

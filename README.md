@@ -129,12 +129,14 @@ scale, and the best times to run your appliances.
   <img alt="The good-time indicator showing Free power, open to show why, until when, the scale from free to spike, and the best times to run the dishwasher, washing machine and dryer" src="docs/screenshots/goodtime-light.png" width="600">
 </picture>
 
-**Car charging** (with a Sigen AC charger): the charger's state, this session, a 48-hour
-timeline, recent sessions with what they cost and saved against a fuel car, and a charging plan.
+**Car charging** (with a Sigen AC charger): the charger's state, this month's and this year's
+charging, how much came from your solar, the cost per 100 km, a year of charging a square a day
+(like GitHub's contribution graph), and recent sessions with what they cost and saved against a
+fuel car.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ev-charging-dark.png">
-  <img alt="Car charging panel: session details, a 48-hour timeline, savings against a fuel car and a table of recent sessions" src="docs/screenshots/ev-charging-light.png">
+  <img alt="Car charging panel: summary figures, a year of charging as a calendar of squares coloured by kWh, and a table of recent sessions" src="docs/screenshots/ev-charging-light.png">
 </picture>
 
 **Prices and the grid**: your retailer's buy and sell price with a 24-hour forecast; **The grid**
@@ -168,14 +170,12 @@ seasons (**Long term**).
   <img alt="Solar panel, Strings tab: power from four PV strings over a day, with each string's energy, share, peak and against usual" src="docs/screenshots/strings-light.png">
 </picture>
 
-**Money**: a year on each plan (your retailer, the Default Market Offer flat and time of use, or
-your own quotes) with the battery run for each, and what more battery or panels would add
-(**Plans**); how far the system is towards paying for itself (**Payback**); and price spikes caught
+**Money**: how far the system is towards paying for itself (**Payback**), and price spikes caught
 and missed, export prices and a higher backup reserve (**Trading**).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/money-dark.png">
-  <img alt="Money panel, Plans tab: a year's cost on each plan with your system, without the battery, with more battery and with more panels" src="docs/screenshots/money-light.png">
+  <img alt="Money panel, Payback tab: how much of the system has been paid back against your retailer's prices and the Default Market Offer, with and without the car's fuel savings" src="docs/screenshots/money-light.png">
 </picture>
 
 <picture>
@@ -340,7 +340,12 @@ Once found, the dashboard shows:
   plugged in but the car isn't drawing power, faults) and the current it's offering
 * each session: when the car was plugged in, how long it actually charged, energy, how
   much came from the grid and what that cost at your retailer's price
-* a 48-hour timeline of plug-ins and charging, and the charger's alarms in the event log
+* a year of charging, a square a day coloured by kWh (hover a day for its kWh, cost and how
+  much came from your solar), with the four figures above it: this month, this year (calendar
+  year), the share of the last year's charging that didn't come from the grid, and the cost per
+  100 km (grid energy at what you paid plus solar at what it would have earned exported, at the
+  car's kWh per 100 km from Settings > Car and fuel)
+* the charger's alarms in the event log
 
 The sessions and every state change can be downloaded as CSV from the panel, or from
 `/api/ev-sessions?format=csv` and `/api/ev-log?format=csv`. The states are the standard
@@ -384,19 +389,15 @@ Notes:
 * **Other retailers** (GloBird and most others) don't offer a public price API. You
   still get the AEMO wholesale price below, which is what dynamic tariffs follow.
 
-### Money: plans, payback and battery trades
+### Money: payback and battery trades
 
 The **Money** panel needs retailer prices (above) and a little setup (Settings > Money):
 
-* **Plans**: a year on each plan with the battery run the way that plan rewards (see What if,
-  below). Set `COMPARE_PLANS` to your network, `nsw-ausgrid`, `nsw-endeavour` or
-  `nsw-essential`, to compare with the **Default Market Offer**, flat and time of use: the price
-  caps the Australian Energy Regulator sets each year for standing offers, which the big
-  retailers' default plans sit at. They're official and change once a year, so nothing depends
-  on retailer websites. Prices are dated: each year's apply from its 1 July. To compare with a
-  real quote too (market offers are usually cheaper than the DMO), copy a file from
-  [`collector/plans/`](collector/plans) to `plans.json` in your data folder and add plans to it;
-  time-of-use windows and your own feed-in rate work there. Set `RETAILER_SUPPLY_C_DAY` (and
+* **The comparison plan**: set `COMPARE_PLANS` to your network, `nsw-ausgrid`, `nsw-endeavour` or
+  `nsw-essential`, to compare with the **Default Market Offer**: the price caps the Australian
+  Energy Regulator sets each year for standing offers, which the big retailers' default plans sit
+  at. They're official and change once a year, so nothing depends on retailer websites. Prices are
+  dated: each year's apply from its 1 July. Set `RETAILER_SUPPLY_C_DAY` (and
   `RETAILER_FEE_MONTHLY` for a membership fee) from your own bill so your side includes them.
 * **Payback**: set `SYSTEM_COST` (dollars) and optionally `SYSTEM_INSTALLED` (`2025-03-15`).
   Shown two ways, side by side. **Against your retailer's prices**: what your home and car would
@@ -413,20 +414,6 @@ The **Money** panel needs retailer prices (above) and a little setup (Settings >
 
 Bills (Settings > Bills) set their periods' costs exactly; Settings shows each one beside what
 the data had.
-
-### What if
-
-**Money > Plans** takes your own recorded hours (solar made, and what the home and car used)
-and plays them back through a battery model, to price a year on each plan with the battery run the
-way that plan rewards: on a flat plan it soaks up solar; on time of use it also charges from the
-grid in the cheap hours for the dear ones; on wholesale prices it charges when power is about free
-and sells when feed-in pays $1/kWh or more. It shows each plan with your system as it is, without
-the battery, with more battery and with more panels (change the amounts in the panel). The
-wholesale row starts from what your recorded hours actually cost and adds the simulated
-difference, so it isn't flattered by the model, and a check line compares the two. The NSW
-presets now include the Default Market Offer's time of use plan as well as its flat rate; add a
-real quote to `plans.json` to see it too. With less than a year of readings, the seasons not yet
-recorded aren't in it.
 
 ### History from before the collector (mySigen import)
 
@@ -589,14 +576,6 @@ each day's mean temperature (heating below 18°C, cooling above 24°C). When the
 together, each forecast day's use is scaled for its forecast temperature. And it shows the
 **expected cost** for the rest of today and tomorrow at your retailer's forecast prices.
 
-### Car charging plan
-
-In the Car charging panel, enter how many kWh the car needs and when you leave: the plan picks the
-cheapest times before then, using spare solar (at the feed-in price it would have earned) and the
-retailer's price forecast, and shows the cost against plugging in and charging straight away. It
-prefers one unbroken block when that's within 5% of the cheapest split. The house battery isn't
-counted on for the car.
-
 ### A good time to use power? (the indicator at the top)
 
 What an extra kWh costs you now decides the level: spare solar is costed at the feed-in it
@@ -725,7 +704,7 @@ Ten panels; related things share a panel, with tabs. Each panel remembers the ta
 * **Prices and the grid**: Your price · The grid
 * **History**: Power · Days · Months · Always-on
 * **Solar**: Strings · Limits · Long term (solar vs weather)
-* **Money**: Payback · Plans · Trading (opens on Payback)
+* **Money**: Payback · Trading (opens on Payback)
 * **System**: Status · Health (inverter temperature, insulation, and grid voltage and frequency over time)
 
 Battery and System show all their tabs together when the panel is wide enough (Full width in

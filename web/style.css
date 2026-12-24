@@ -17,6 +17,8 @@
   --battery: #1baf7a;
   --grid: #c85aa8;
   --ev: #6430c0;
+  /* car charging calendar, no charging to most */
+  --ev-0: #ebedf0; --ev-1: #d6c7f3; --ev-2: #a98be6; --ev-3: #7f55d6; --ev-4: #5524ad;
 
   --good: #1f8a4c;
   --warn: #b26b00;
@@ -43,6 +45,7 @@
     --battery: #199e70;
     --grid: #cf63ad;
     --ev: #7a3cf8;
+    --ev-0: #2a2b28; --ev-1: #3b2a63; --ev-2: #5a3aa0; --ev-3: #7a4fe0; --ev-4: #a687ff;
     --good: #3fb46c;
     --warn: #e0a238;
     --bad: #ef6a5f;
@@ -52,7 +55,7 @@
   color-scheme: dark;
   --page: #111312; --surface: #1a1a19; --surface-2: #222321; --ink: #f0efec; --ink-2: #c3c2b7;
   --ink-3: #93928a; --rule: #2d2e2b; --rule-strong: #3d3e3a; --solar: #c98500; --home: #3987e5;
-  --battery: #199e70; --grid: #cf63ad; --ev: #7a3cf8; --good: #3fb46c; --warn: #e0a238; --bad: #ef6a5f;
+  --battery: #199e70; --grid: #cf63ad; --ev: #7a3cf8; --ev-0: #2a2b28; --ev-1: #3b2a63; --ev-2: #5a3aa0; --ev-3: #7a4fe0; --ev-4: #a687ff; --good: #3fb46c; --warn: #e0a238; --bad: #ef6a5f;
 }
 
 * { box-sizing: border-box; }
@@ -329,9 +332,6 @@ dialog .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16
 .ev-big { font: 600 40px/1.05 var(--font-num); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; margin: 6px 0 12px; }
 .ev-big small { font-size: 15px; font-weight: 500; color: var(--ink-2); margin-left: 3px; letter-spacing: 0; }
 .ev-sub { font-size: 13px; color: var(--ink-3); margin: 0 0 6px; }
-.ev-timeline svg { display: block; width: 100%; overflow: visible; }
-.ev-timeline .tick { fill: var(--ink-3); font: 400 11.5px var(--font); }
-.ev-timeline .track { fill: var(--surface-2); stroke: var(--rule); }
 .ev-key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--ink-2); margin: 6px 0 14px; }
 .ev-key i { display: inline-block; width: 12px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .ev-sessions td .tag { font-size: 11.5px; padding: 0 7px; font-family: var(--font); }
@@ -617,15 +617,6 @@ dialog .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16
 .bt-table td.why { font-family: var(--font); font-size: 12.5px; color: var(--ink-3); text-align: left; }
 
 /* ---------------------------------------------------------------- car charging plan, outlook cost (1.18) */
-.ev-plan { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 14px; }
-.ev-plan-form { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.ev-plan-form .k { color: var(--ink-2); }
-.ev-plan-form input { font: inherit; font-size: 14px; padding: 4px 8px; border-radius: var(--r-ctl); border: 1px solid var(--rule-strong);
-  background: var(--surface-2); color: var(--ink); width: 76px; }
-.ev-plan-form input[type=time] { width: auto; }
-.ev-plan-out { margin-top: 8px; color: var(--ink-2); }
-.ev-plan-out b { color: var(--ink); }
-.ev-plan-out ul { margin: 6px 0 0; padding-left: 18px; }
 
 /* ---- very wide screens (wall.js): every panel in columns, no scrolling */
 .wrap.wall { max-width: none; padding: 14px 18px 0; }
@@ -753,3 +744,13 @@ details.how p { margin: 6px 0 0; }
 .est-band { fill: color-mix(in srgb, var(--ink) 6%, transparent); stroke: none; }
 .est-label { font-size: 11px; fill: var(--ink-3); font-style: italic; }
 .trend-sub { margin: 6px 0 2px; gap: 6px 14px; } .trend-sub b { font-weight: 600; margin-right: 4px; }
+
+/* car charging: summary tiles and the year calendar */
+.today.ev-stats { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)) !important; row-gap: 12px; margin: 12px 0 14px; }
+.ev-cal-wrap { overflow-x: auto; }
+.ev-cal svg { display: block; }
+.ev-cal .tick { fill: var(--ink-3); font: 400 11px var(--font); }
+.ev-cal rect.ev-cal-old { opacity: 0.45; }
+.ev-cal-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; font-size: 12.5px; }
+.ev-cal-key { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-3); }
+.ev-cal-key i { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }

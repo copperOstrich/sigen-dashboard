@@ -2,6 +2,23 @@
 
 Release notes for each tagged version. The Docker image is tagged with the same version.
 
+## 2.7.0
+
+- **Car charging, redesigned.** The 48-hour timeline is replaced by:
+  - four figures: this month, this year, the share of the last year's charging from your own solar
+    and battery, and the cost per 100 km (grid energy at what you paid plus solar at what it would
+    have earned exported, at the car's kWh per 100 km)
+  - **a year of charging, a square a day**, like GitHub's contribution graph, coloured by kWh in
+    five steps that fit how your car charges. Hover a day for its kWh, cost and solar share; days
+    before readings began are faded; on a phone it opens on the latest weeks
+  - a simpler **Recent sessions** list (day, time, kWh, solar share, cost, saved against fuel),
+    with the fuel savings as one line beneath it
+  - the charger's state as one line under the heading
+- **Removed** from the car panel: Plan a charge. The `/api/ev-plan` endpoint stays
+- **Removed** from Money: the Plans tab (What if). Money now opens on Payback, with Trading beside
+  it. The comparison plan setting still feeds Payback, and `/api/whatif` stays
+- `/api/ev` includes the year calendar (`calendar`), kept for 10 minutes
+
 ## 2.6.0
 
 - **Grid voltage and frequency over time.** System > Health > Over time has a new **Grid** view

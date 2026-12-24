@@ -23,6 +23,7 @@ from weather import Weather  # noqa: E402
 from outlook import Outlook  # noqa: E402
 from money import Money  # noqa: E402
 from lifetime import lifetime  # noqa: E402
+from evcal import calendar as ev_calendar  # noqa: E402
 from importer import import_folder, reload_bills, import_upload, import_history, clean_bill  # noqa: E402
 import base64  # noqa: E402
 from fuel import Fuel  # noqa: E402
@@ -250,6 +251,7 @@ class Api(BaseHTTPRequestHandler):
 
     _whatif_cache = {}
     _lifetime_cache = None
+    _evcal_cache = None
 
     def _whatif(self, q):
         def num(k):
@@ -279,6 +281,7 @@ class Api(BaseHTTPRequestHandler):
         return res
 
     def _changed_costs(self):
+        Api._evcal_cache = None
         Api._lifetime_cache = None
         Api._whatif_cache.clear()
         if Api.money:
@@ -634,6 +637,16 @@ class Api(BaseHTTPRequestHandler):
         if path == "/api/ev":
             out["log"] = [{"t": ts, "state_code": st, "state": code, "power": p}
                           for ts, st, code, p, _a in self.store.ev_states(min(days, 2))]
+            # a year of charging, a square a day (reads a year of sessions: kept for 10 minutes)
+            c = Api._evcal_cache
+            if not c or time.time() - c[0] > 600:
+                year = self.store.ev_sessions(372)
+                if self.fuel.enabled:
+                    for x in year:
+                        x["fuel"] = self.fuel.session(x)
+                c = Api._evcal_cache = (time.time(), ev_calendar(self.store, year, TZ, datetime.now(TZ).date(),
+                                                                 self.fuel.ev_kwh or None))
+            out["calendar"] = c[1]
         return self._json(out)
 
     def _stream(self):

@@ -203,33 +203,17 @@
 
     <section class="panel span-12" aria-labelledby="ev-h" data-panel="ev" data-name="Car charging" id="ev-panel" hidden>
       <div class="panel-head"><h2 id="ev-h">Car charging</h2><span class="sub" id="ev-sub"></span></div>
-      <div class="ev-grid">
-        <div id="ev-now"></div>
-        <div>
-          <p class="ev-sub">Last 48 hours</p>
-          <div class="ev-timeline" id="ev-timeline"></div>
-          <div class="ev-key">
-            <span><i style="background:var(--ev)"></i>Charging</span>
-            <span id="ev-key-plugged"><i style="background:color-mix(in srgb, var(--ev) 30%, var(--surface));border:1px solid var(--ev)"></i>Plugged in, not charging</span>
-            <span><i style="background:var(--bad)"></i>Fault</span>
-          </div>
-          <div class="ev-fuel" id="ev-fuel" hidden></div>
-          <table class="strings ev-sessions" id="ev-sessions"></table>
-          <div class="ev-links" id="ev-links"></div>
-          <div class="ev-plan" id="ev-plan">
-            <form id="ev-plan-form" class="ev-plan-form">
-              <span class="k">Plan a charge:</span>
-              <label><input type="number" id="ev-plan-kwh" min="1" max="150" step="1" value="20" inputmode="decimal"> kWh</label>
-              <label>by <input type="time" id="ev-plan-by" value="07:00"></label>
-              <button class="ghost-btn" type="submit">Plan</button>
-            </form>
-            <div id="ev-plan-out" class="ev-plan-out"></div>
-          </div>
-          <p class="chart-note" id="ev-note" hidden>The charger itself isn't readable over Modbus (it needs a Modbus address set by
-            your installer), so charging is worked out from the inverter's own figures. That shows when the car charges and how much,
-            but not when it's plugged in without charging, or the charger's alarms.</p>
-        </div>
-      </div>
+      <div id="ev-now"></div>
+      <div class="today ev-stats" id="ev-stats"></div>
+      <div class="ev-cal-wrap"><div class="ev-cal" id="ev-cal"></div></div>
+      <div class="ev-cal-foot"><span class="muted" id="ev-cal-sub"></span><span class="ev-cal-key" id="ev-cal-key"></span></div>
+      <p class="ev-sub" style="margin-top:14px">Recent sessions</p>
+      <table class="strings ev-sessions" id="ev-sessions"></table>
+      <p class="chart-note" id="ev-fuel" hidden></p>
+      <div class="ev-links" id="ev-links"></div>
+      <p class="chart-note" id="ev-note" hidden>The charger itself isn't readable over Modbus (it needs a Modbus address set by
+        your installer), so charging is worked out from the inverter's own figures. That shows when the car charges and how much,
+        but not when it's plugged in without charging, or the charger's alarms.</p>
     </section>
 
     <section class="panel span-12 group" data-panel="price" data-name="Prices and the grid">
@@ -406,18 +390,6 @@
       <div class="tabpage" data-tab="Payback" role="tabpanel" id="money-panel" aria-labelledby="money-h" hidden>
       <div class="panel-head"><h2 id="money-h">Money</h2><span class="sub" id="money-sub"></span></div>
       <div class="money-col" id="money-payback"></div>
-          </div>
-      <div class="tabpage" data-tab="Plans" role="tabpanel" id="wi-panel" aria-labelledby="wi-h" hidden>
-      <div class="panel-head"><h2 id="wi-h">What if</h2><span class="sub" id="wi-sub"></span><span class="spacer"></span>
-        <form class="wi-form" id="wi-form">
-          <label>Battery <input id="wi-kwh" type="number" min="0" max="200" step="0.5" inputmode="decimal"> kWh more</label>
-          <label>Panels <input id="wi-kw" type="number" min="0" max="100" step="0.5" inputmode="decimal"> kW more</label>
-          <button class="ghost-btn" type="submit">Work it out</button>
-        </form>
-      </div>
-      <div style="overflow-x:auto"><table class="strings wi-table" id="wi-table"></table></div>
-      <p class="wi-lead" id="wi-lead"></p>
-      <p class="chart-note" id="wi-note"></p>
           </div>
       <div class="tabpage" data-tab="Trading" role="tabpanel" id="bt-panel" aria-labelledby="bt-h" hidden>
       <div class="panel-head"><h2 id="bt-h">Battery trading</h2><span class="sub" id="bt-sub"></span></div>
