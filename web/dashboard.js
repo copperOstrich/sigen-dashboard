@@ -789,8 +789,22 @@
       return;
     }
     const c = w.current, today = w.daily[0];
-    $("wx-sub").textContent = w.mode === "simulator" ? "simulated"
-      : (w.location && w.location.name ? w.location.name.split(",").slice(0, 2).join(",") + ", " : "") + "from Open-Meteo";
+    // "from Open-Meteo" links to Open-Meteo's own forecast page for this spot, which draws a chart
+    // of the same weather the dashboard reads. Not through a public address: the link would hold
+    // the site's coordinates, which the server leaves out there
+    const sub = $("wx-sub"); sub.textContent = "";
+    if (w.mode === "simulator") sub.textContent = "simulated";
+    else {
+      const L = w.location;
+      if (L && L.name) sub.append(L.name.split(",").slice(0, 2).join(",") + ", ");
+      if (L && L.lat != null && L.lon != null) {
+        const q = new URLSearchParams({ latitude: (+L.lat).toFixed(4), longitude: (+L.lon).toFixed(4),
+          hourly: "temperature_2m,precipitation_probability,cloud_cover,shortwave_radiation",
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "auto", forecast_days: 7 });
+        sub.append("from ", el("a", { href: `https://open-meteo.com/en/docs?${q}`, target: "_blank", rel: "noopener",
+          title: "Open-Meteo's forecast for your location, as a chart (scroll down to Preview)", text: "Open-Meteo ↗" }));
+      } else sub.append("from Open-Meteo");
+    }
     const icon = c.is_day ? c.icon : (c.icon === "sun" ? "cloud" : c.icon);
     const bits = [c.desc + (c.feels != null && Math.abs(c.feels - c.temp) >= 2 ? `, feels like ${Math.round(c.feels)}°` : ""),
       c.wind != null ? `wind ${Math.round(c.wind)} km/h` : null, c.humidity != null ? `humidity ${Math.round(c.humidity)}%` : null,

@@ -2,6 +2,13 @@
 
 Release notes for each tagged version. The Docker image is tagged with the same version.
 
+## 2.7.2
+
+- **Link to the forecast itself.** In Weather and solar, "from Open-Meteo" now opens Open-Meteo's
+  forecast page for your location in a new tab, set to the next 7 days of temperature, chance of
+  rain, cloud and sunshine, with its chart under Preview. Through a public web address there's no
+  link, since it would carry your location
+
 ## 2.7.1
 
 - **Car charging on phones uses the full width.** The calendar's squares now fill the panel
