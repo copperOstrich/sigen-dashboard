@@ -2,6 +2,19 @@
 
 Release notes for each tagged version. The Docker image is tagged with the same version.
 
+## 2.8.0
+
+- **Payback graph.** Money now shows the savings adding up over time since the system was switched
+  on, against what it cost:
+  - dotted while estimated (the days before the collector started, at the average daily saving),
+    solid for the days recorded
+  - the system cost as a line across, and each view carried on dashed at its recent daily saving
+    to where it crosses that line, with the date in the legend
+  - click a view in the legend to show or hide it (remembered in the browser); Amber and Amber +
+    fuel are shown to start with, the Default Market Offer views hidden
+  - `/api/money` gives each view's running total (`running`)
+- **Removed** Money > Trading. The `/api/trading` endpoint stays
+
 ## 2.7.2
 
 - **Link to the forecast itself.** In Weather and solar, "from Open-Meteo" now opens Open-Meteo's

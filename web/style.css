@@ -756,3 +756,8 @@ details.how p { margin: 6px 0 0; }
 .ev-cal-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; font-size: 12.5px; }
 .ev-cal-key { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-3); }
 .ev-cal-key i { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
+/* payback graph */
+.pb-legend { margin: 14px 0 4px; flex-wrap: wrap; gap: 6px 14px; }
+.pb-toggle { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.pb-toggle.off { opacity: 0.45; text-decoration: line-through; }
+.pb-chart { margin-bottom: 10px; }

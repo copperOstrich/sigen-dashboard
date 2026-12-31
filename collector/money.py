@@ -370,6 +370,7 @@ class Money:
                        "saved": round(saved, 2), "pct": round(max(0, min(100, saved / self.system_cost * 100)), 1),
                        "per_day": round(avg, 2), "per_year": round(avg * 365, 0),
                        "average_days": len(recent), "paid_back": remaining <= 0}
+                pay["running"] = self._running(per_day, before, before_days)
                 if remaining > 0 and avg > 0:
                     pay["years_left"] = round(remaining / avg / 365, 1)
                     pay["payback_date"] = (date.today() + timedelta(days=int(remaining / avg))).isoformat()
@@ -383,7 +384,8 @@ class Money:
                     pay["standard"] = {"plan": std_plan["name"], "saved": round(ssaved, 2), "per_day": round(savg, 2),
                                        "estimated_before": round(sbefore, 2), "days": len(std),
                                        "pct": round(max(0, min(100, ssaved / self.system_cost * 100)), 1),
-                                       "with_fixed": fixed_known, "paid_back": srem <= 0}
+                                       "with_fixed": fixed_known, "paid_back": srem <= 0,
+                                       "running": self._running(std, sbefore, max(0, (date.fromisoformat(std[0][0]) - self.installed).days) if self.installed else 0)}
                     if srem > 0 and savg > 0:
                         pay["standard"]["years_left"] = round(srem / savg / 365, 1)
                         pay["standard"]["payback_date"] = (date.today() + timedelta(days=int(srem / savg))).isoformat()
@@ -413,7 +415,8 @@ class Money:
                         rem = self.system_cost - saved
                         res = {"saved": round(saved, 2), "per_day": round(avg, 2), "fuel_extra": round(extra, 2),
                                "car_kwh": round(ev_total, 1), "car": fuel.car, "fuel": fuel.fuel,
-                               "pct": round(max(0, min(100, saved / self.system_cost * 100)), 1), "paid_back": rem <= 0}
+                               "pct": round(max(0, min(100, saved / self.system_cost * 100)), 1), "paid_back": rem <= 0,
+                               "running": self._running(out_s, avg * pay["estimated_days"], pay["estimated_days"])}
                         if rem > 0 and avg > 0:
                             res["years_left"] = round(rem / avg / 365, 1)
                             res["payback_date"] = (date.today() + timedelta(days=int(rem / avg))).isoformat()
@@ -428,6 +431,25 @@ class Money:
                         pay["standard_with_fuel"] = with_fuel(std, lambda day: rates_on(std_plan, day).get("usage_c_kwh"))
                 out["payback"] = pay
         return out
+
+    def _running(self, series, before, before_days):
+        """Savings added up over time, for the Payback graph: [day, total] at the end of each day, from
+        the day the system was switched on (the estimated days before tracking rise in a straight line
+        to `before`), thinned to about one point a week once there are more than 400 days."""
+        pts, tot = [], 0.0
+        if before_days > 0 and series:
+            first = date.fromisoformat(series[0][0])
+            start = first - timedelta(days=before_days)
+            pts.append([start.isoformat(), 0.0])
+            pts.append([(first - timedelta(days=1)).isoformat(), round(before, 2)])
+            tot = before
+        for day, v in series:
+            tot += v
+            pts.append([day, round(tot, 2)])
+        if len(pts) > 400:
+            keep = max(1, len(pts) // 300)
+            pts = [p for i, p in enumerate(pts) if i < 2 or i % keep == 0 or i == len(pts) - 1]
+        return {"points": pts, "tracked_from": series[0][0] if series else None}
 
     # ---------------------------------------------------------------- battery trades
     def spikes(self, days):

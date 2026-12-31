@@ -252,6 +252,79 @@
   // ------------------------------------------------------------ money
   const money$ = (v, d = 0) => (v == null ? "–" : `${v < 0 ? "−" : ""}$${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d })}`);
   const mName = (m) => new Date(m + "-15T12:00:00").toLocaleDateString([], { month: "short", year: "2-digit" });
+  // savings added up over time, against what the system cost; dashed lines carry each view on at
+  // its recent daily saving to the day it pays for itself
+  let pbData = null;
+  const PB_COLORS = ["var(--solar)", "var(--ev)", "var(--grid)", "var(--battery)"];
+  function drawPayback() {
+    const box = $("pb-chart");
+    if (!pbData || !box) return;
+    const { pb, cols } = pbData;
+    const day0 = (d) => Math.round(new Date(d + "T12:00:00").getTime() / 1000);
+    const all = cols.map(([g, f, x], k) => ({ label: `${g}${f ? " " + f : ""}`, x, color: PB_COLORS[k % 4], std: k >= 2 }))
+      .filter((v) => v.x.running && v.x.running.points && v.x.running.points.length > 1);
+    // click a view in the legend to show or hide it; the standard-plan views start hidden
+    let off; try { off = JSON.parse(localStorage.getItem("sigen.pb.off")); } catch (e) { off = null; }
+    if (!Array.isArray(off)) off = all.filter((v) => v.std).map((v) => v.label);
+    const views = all.filter((v) => !off.includes(v.label));
+    if (!all.length) { box.hidden = true; return; }
+    box.hidden = false;
+    const nowT = Math.round(Date.now() / 1000);
+    // how far to draw: to the latest payback date, or two years on if a view never gets there
+    let end = nowT + 86400 * 30;
+    for (const v of views) {
+      if (v.x.payback_date) end = Math.max(end, day0(v.x.payback_date) + 86400 * 60);
+      else if (!v.x.paid_back) end = Math.max(end, nowT + 86400 * 730);
+    }
+    const start = Math.min(...views.map((v) => day0(v.x.running.points[0][0])));
+    const step = Math.max(86400, Math.round((end - start) / 360 / 86400) * 86400);   // about 360 points
+    const t = []; for (let x = start; x <= end; x += step) t.push(x);
+    const series = [];
+    for (const v of views) {
+      const pts = v.x.running.points.map(([d, y]) => [day0(d), y]);
+      const tracked = day0(v.x.running.tracked_from), last = pts[pts.length - 1];
+      const at = (x) => {               // the running total at time x (straight between points)
+        if (x < pts[0][0] || x > last[0]) return null;
+        let i = 1; while (i < pts.length && pts[i][0] < x) i++;
+        if (i >= pts.length) return last[1];
+        const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+        return x1 === x0 ? y1 : y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+      };
+      const proj = (x) => {
+        if (x < last[0] || v.x.paid_back || !(v.x.per_day > 0)) return null;
+        const y = last[1] + v.x.per_day * (x - last[0]) / 86400;
+        return y <= pb.cost * 1.04 ? y : null;
+      };
+      const est = t.map((x) => (x <= tracked ? at(x) : null));
+      if (est.some((y) => y != null)) series.push({ key: v.label + "e", label: `${v.label}, estimated`, color: v.color, dash: "2 3", values: est });
+      series.push({ key: v.label, label: v.label, color: v.color, values: t.map((x) => (x >= tracked - step ? at(x) : null)) });
+      series.push({ key: v.label + "p", label: `${v.label}, projected`, color: v.color, dash: "6 4", values: t.map((x) => proj(x)) });
+    }
+    series.push({ key: "cost", label: `System cost, ${money$(pb.cost)}`, color: "var(--ink-2)", dash: "4 4", values: t.map(() => pb.cost) });
+    const lg = $("pb-legend"); lg.innerHTML = "";
+    for (const v of all) {
+      const on = !off.includes(v.label);
+      const b = el("button", { type: "button", class: "legend-item pb-toggle" + (on ? "" : " off"), "aria-pressed": String(on),
+        title: on ? "Hide this line" : "Show this line" }, el("span", { class: "sw", style: `border-color:${v.color}` }),
+        v.label + (v.x.paid_back ? ", paid back" : v.x.payback_date ? `, paid back ${new Date(v.x.payback_date + "T12:00:00").toLocaleDateString([], { month: "short", year: "numeric" })}` : ""));
+      b.addEventListener("click", () => {
+        const next = on ? [...off, v.label] : off.filter((x) => x !== v.label);
+        try { localStorage.setItem("sigen.pb.off", JSON.stringify(next)); } catch (e) { /* private mode */ }
+        drawPayback();
+      });
+      lg.append(b);
+    }
+    lg.append(el("span", { class: "legend-item" }, el("span", { class: "sw dash", style: "border-color:var(--ink-2)" }), `System cost, ${money$(pb.cost)}`),
+      el("span", { class: "legend-item muted", text: "dotted: estimated · dashed: projected" }));
+    const k = pb.cost >= 10000;
+    C.lineChart(box, { t, series, height: 260, gapSeconds: step * 2, yMin: 0, yMax: Math.ceil(pb.cost * 1.08 / 1000) * 1000,
+      markerT: nowT, markerLabel: "Today",
+      yFmt: (y) => (k ? `$${Math.round(y / 1000)}k` : `$${Math.round(y)}`),
+      tipFmt: (y) => (y == null ? "–" : money$(y)),
+      tipTitle: (x) => new Date(x * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }),
+      ariaLabel: `Savings added up since the system was switched on, against its cost of ${money$(pb.cost)}` });
+  }
+
   async function loadMoney() {
     let d;
     try { d = await S.fetchJSON("/api/money"); } catch (e) { return; }
@@ -296,6 +369,9 @@
           el("b", { class: "pb-v", text: `${Math.round(x.pct)}%` }));
       }
       c2.append(bars);
+      pbData = { pb, cols };
+      c2.append(el("div", { class: "pb-legend legend", id: "pb-legend" }), el("div", { class: "chart pb-chart", id: "pb-chart" }));
+      drawPayback();
       // two header rows: the price basis, then with or without fuel
       const groups = [];
       for (const [g] of cols) { const last = groups[groups.length - 1]; if (last && last[0] === g) last[1]++; else groups.push([g, 1]); }
@@ -1719,7 +1795,7 @@
     if (dlg.returnValue !== "save") return;
     S.setApiBase($("api-input").value.trim());
     sub.restart(); evData = null; loadWeather(); loadOutlook(); loadMonthly(); loadLifetime(); loadTrends(); loadMoney(); loadHistory(); loadDaily(); loadPrices(); loadStrings();
-    loadAppliances(); loadLimits(); loadWear(); loadBaseload(); loadTrading();
+    loadAppliances(); loadLimits(); loadWear(); loadBaseload();
   });
 
 
@@ -1943,54 +2019,6 @@
   }
 
 
-  // ------------------------------------------------------------ battery trading
-  let btData = null;
-  function renderTrading() {
-    const t = btData, panel = $("bt-panel");
-    panel.hidden = !(t && t.enabled);
-    if (panel.hidden) return;
-    const money2 = (v) => (v == null ? "–" : `${v < 0 ? "−" : ""}$${Math.abs(v).toFixed(2)}`);
-    const tiles = $("bt-tiles"); tiles.innerHTML = "";
-    const tile = (k, v, u, d) => el("div", {}, el("div", { class: "k", text: k }), el("div", { class: "v" }, v, u ? el("small", { text: u }) : null),
-      d ? el("div", { class: "d", text: d }) : null);
-    const pr = t.prices;
-    tiles.append(
-      tile("Battery sold to the grid", pr.battery_kwh.toFixed(0), "kWh", `earning ${money2(pr.battery_value)}`),
-      tile("Battery export price", pr.battery_avg_c != null ? pr.battery_avg_c.toFixed(0) : "–", pr.battery_avg_c != null ? "c/kWh" : "",
-        pr.best_hour_avg_c != null ? `best hour each day averaged ${pr.best_hour_avg_c.toFixed(0)}c` : null),
-      tile("Spikes caught", `${t.caught} of ${t.spike_count}`, "", t.spike_count ? `earned ${money2(t.spike_earned)}` : `none at $${(t.spike_c / 100).toFixed(0)}/kWh or more`),
-      tile("Missed in spikes", money2(t.spike_missed_value), "", t.spike_count ? "what full exports could have added" : null));
-    const st = $("bt-spikes"); st.innerHTML = "";
-    if (!t.spikes.length) st.append(el("tr", {}, el("td", { class: "muted", text: `No price spikes in the last ${t.days} days.` })));
-    else {
-      st.append(el("tr", {}, ...["When", "Peak", "Sold", "Earned", "Battery", ""].map((h) => el("th", { text: h }))));
-      for (const s of t.spikes.slice().reverse()) {
-        const d = new Date(s.start * 1000);
-        st.append(el("tr", { title: `${s.minutes} min at an average of $${(s.avg_c / 100).toFixed(2)}/kWh. ${s.battery_kwh} kWh from the battery. ` +
-            `It could have sold about ${s.could_kwh} kWh (${money2(s.could_earn)}).` },
-          el("td", { text: `${d.toLocaleDateString([], { day: "numeric", month: "short" })}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` }),
-          el("td", { text: `$${(s.peak_c / 100).toFixed(2)}` }), el("td", { text: `${s.kwh.toFixed(1)} kWh` }), el("td", { text: money2(s.earned) }),
-          el("td", { text: s.soc_start != null ? `${Math.round(s.soc_start)}%` : "–" }),
-          s.caught ? el("td", { class: "ok", text: "caught" }) : el("td", { class: "miss", title: s.why, text: s.why === "battery near its reserve" ? "missed: battery low" : "missed: not sold" })));
-      }
-    }
-    const rt = $("bt-reserve"); rt.innerHTML = "";
-    rt.append(el("tr", {}, ...["Reserve", "Extra grid", "Spike gain", "Net", "Outage cover"].map((h) => el("th", { text: h }))));
-    rt.append(el("tr", {}, el("td", { text: `${Math.round(t.reserve)}% (now)` }), el("td", { text: "–" }), el("td", { text: "–" }), el("td", { text: "–" }),
-      el("td", { text: "–" })));
-    for (const w of t.what_if) {
-      rt.append(el("tr", { title: `Holds back ${w.held_kwh} kWh; about ${w.extra_grid_kwh} kWh more bought from the grid over ${t.days} days` },
-        el("td", { text: `${w.reserve}%` }), el("td", { text: money2(w.extra_cost) }), el("td", { text: money2(w.spike_gain) }),
-        el("td", { class: w.net >= 0 ? "ok" : null, text: money2(w.net) }),
-        el("td", { text: w.outage_hours != null ? `+${w.outage_hours} h` : `+${w.held_kwh} kWh` })));
-    }
-    $("bt-reserve-note").textContent = `Over the last ${t.days} days: what the house would have bought instead while the battery stopped at the higher level, against what that held-back energy could have earned in spikes missed for lack of charge. Outage cover is at your always-on use. Change the reserve in the mySigen app.`;
-    $("bt-sub").textContent = `last ${t.days} days, from the collector's readings`;
-    $("bt-note").textContent = `A spike is when the feed-in price reaches $${(t.spike_c / 100).toFixed(0)}/kWh. Caught means at least half of what the battery could have sold (at the fastest export seen, ${(t.max_export_w / 1000).toFixed(1)} kW, from its charge above the ${Math.round(t.reserve)}% reserve). Estimates from minute readings: your retailer's own control isn't visible, only what it did.`;
-  }
-  async function loadTrading() {
-    try { btData = await S.fetchJSON("/api/trading?days=30"); renderTrading(); } catch (e) { /* banner */ }
-  }
 
 
 
@@ -2060,15 +2088,15 @@
   setInterval(loadWeather, 10 * 60000);
   loadOutlook();
   setInterval(loadOutlook, 5 * 60000);
-  loadMonthly(); loadLifetime(); loadTrends(); loadMoney(); loadAppliances(); loadLimits(); loadWear(); loadBaseload(); loadTrading();
-  setInterval(() => { loadMonthly(); loadLifetime(); loadTrends(); loadMoney(); loadLimits(); loadWear(); loadBaseload(); loadTrading(); }, 60 * 60000);
+  loadMonthly(); loadLifetime(); loadTrends(); loadMoney(); loadAppliances(); loadLimits(); loadWear(); loadBaseload();
+  setInterval(() => { loadMonthly(); loadLifetime(); loadTrends(); loadMoney(); loadLimits(); loadWear(); loadBaseload(); }, 60 * 60000);
   setInterval(loadAppliances, 5 * 60000);
   setInterval(loadPrices, 5 * 60000);
   setInterval(loadHistory, 60000);
   setInterval(loadDaily, 10 * 60000);
-  window.SigenRedraw = () => { drawBaseload(); drawLimits(); drawHistory(); drawPrices(); drawStrings(); drawEvCalendar(); drawWeather(); drawOutlook(); drawMonthly(); drawLifetime(); drawTrends(); if (dailyData.length) drawDaily(); };
+  window.SigenRedraw = () => { drawBaseload(); drawLimits(); drawHistory(); drawPrices(); drawStrings(); drawEvCalendar(); drawWeather(); drawOutlook(); drawMonthly(); drawLifetime(); drawPayback(); drawTrends(); if (dailyData.length) drawDaily(); };
   let rt;
-  new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { drawBaseload(); drawLimits(); drawHistory(); drawPrices(); drawStrings(); drawEvCalendar(); drawWeather(); drawOutlook(); drawMonthly(); drawLifetime(); drawTrends(); if (dailyData.length) drawDaily(); }, 120); })
+  new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { drawBaseload(); drawLimits(); drawHistory(); drawPrices(); drawStrings(); drawEvCalendar(); drawWeather(); drawOutlook(); drawMonthly(); drawLifetime(); drawPayback(); drawTrends(); if (dailyData.length) drawDaily(); }, 120); })
     .observe(document.querySelector(".wrap"));
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawHistory(); drawDaily(); });
 })();

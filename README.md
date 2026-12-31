@@ -170,17 +170,13 @@ seasons (**Long term**).
   <img alt="Solar panel, Strings tab: power from four PV strings over a day, with each string's energy, share, peak and against usual" src="docs/screenshots/strings-light.png">
 </picture>
 
-**Money**: how far the system is towards paying for itself (**Payback**), and price spikes caught
-and missed, export prices and a higher backup reserve (**Trading**).
+**Money**: how far the system is towards paying for itself, with a graph of the savings adding up
+since it was switched on against what it cost, and each view carried on at its recent rate to the
+day it pays for itself.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/money-dark.png">
-  <img alt="Money panel, Payback tab: how much of the system has been paid back against your retailer's prices and the Default Market Offer, with and without the car's fuel savings" src="docs/screenshots/money-light.png">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/trading-dark.png">
-  <img alt="Money panel, Trading tab: battery sold to the grid, export price, spikes caught and missed, and a higher backup reserve" src="docs/screenshots/trading-light.png">
+  <img alt="Money panel: how much of the system has been paid back, and a graph of savings over time against the system cost, projected to the payback date" src="docs/screenshots/money-light.png">
 </picture>
 
 **System**: inverter status, alarms, data feeds and recent events, beside insulation and
@@ -410,7 +406,10 @@ The **Money** panel needs retailer prices (above) and a little setup (Settings >
   counted against the fuel a comparable car would have burnt. Days before the collector started
   are estimated at the average daily saving; the payback date is a projection from the last 12
   months (or what's recorded so far).
-* **Trading**: see Battery trading, below. Needs no setup.
+* **The graph**: savings added up since the system was switched on (dotted while estimated, before
+  the collector started), the system cost as a line across, and each view carried on (dashed) at
+  its recent daily saving to where it crosses that line. Click a view in the legend to show or hide
+  it; the Default Market Offer views start hidden.
 
 Bills (Settings > Bills) set their periods' costs exactly; Settings shows each one beside what
 the data had.
@@ -648,15 +647,6 @@ another reason, those minutes count as **VPP** too:
 In VPP mode the negative-price minutes are labelled as the VPP's too, so the two together are
 everything it held back. VPP minutes are counted from 2.3.0 on.
 
-### Battery trading (Money > Trading)
-
-How well the battery is traded with the grid (Amber SmartShift or a VPP), from the collector's
-minute readings over the last 30 days: what it sold and at what average price against each day's
-best hour; every price spike (feed-in at $1/kWh or more) with what was sold and earned and whether
-the battery **caught** it or **missed** it (and why: already low, or charge left but not sold); and
-what a higher backup reserve would have done: the extra grid cost, the spike earnings it could have
-added, and the extra hours of outage cover at your always-on use.
-
 ### Battery wear (Battery > Health)
 
 Cycles (the battery's lifetime discharge divided by its capacity), energy through it, round-trip
@@ -704,7 +694,7 @@ Ten panels; related things share a panel, with tabs. Each panel remembers the ta
 * **Prices and the grid**: Your price · The grid
 * **History**: Power · Days · Months · Always-on
 * **Solar**: Strings · Limits · Long term (solar vs weather)
-* **Money**: Payback · Trading (opens on Payback)
+* **Money**: Payback, with its graph
 * **System**: Status · Health (inverter temperature, insulation, and grid voltage and frequency over time)
 
 Battery and System show all their tabs together when the panel is wide enough (Full width in

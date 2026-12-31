@@ -816,6 +816,21 @@ class Versions(unittest.TestCase):
         log_v = re.search(r"^## (\d+\.\d+\.\d+)\s*$", (root / "CHANGELOG.md").read_text(), re.M).group(1)
         self.assertEqual(log_v, config.VERSION, "the newest CHANGELOG.md entry should be the current version")
 
+class PaybackRunning(unittest.TestCase):
+    def test_running_total(self):
+        from money import Money
+        m = Money.__new__(Money)
+        r = m._running([("2026-05-01", 10.0), ("2026-05-02", 5.0)], before=30.0, before_days=3)
+        self.assertEqual(r["points"][0], ["2026-04-28", 0.0])
+        self.assertEqual(r["points"][1], ["2026-04-30", 30.0])
+        self.assertEqual(r["points"][-1], ["2026-05-02", 45.0])
+        self.assertEqual(r["tracked_from"], "2026-05-01")
+        long = [(f"d{i:04d}", 1.0) for i in range(900)]
+        pts = m._running(long, 0, 0)["points"]
+        self.assertLess(len(pts), 400)
+        self.assertEqual(pts[-1][1], 900.0)
+
+
 class PageStructure(unittest.TestCase):
     def test_every_tab_sits_directly_in_its_panel(self):
         from html.parser import HTMLParser
@@ -845,7 +860,7 @@ class PageStructure(unittest.TestCase):
         p = P()
         p.feed((ROOT / "web" / "index.html").read_text())
         self.assertEqual(p.bad, [])
-        self.assertEqual(p.tabs["money"], ["Payback", "Trading"])
+        self.assertEqual(p.tabs["money"], ["Payback"])
         self.assertEqual(p.tabs["battery"], ["Now", "Health", "Over time"])
 
 

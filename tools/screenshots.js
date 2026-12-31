@@ -23,7 +23,6 @@ const SHOTS = [
   ["monthly", "/", 'section[data-panel="history"]', "Months", 1400],
   ["strings", "/", 'section[data-panel="solar"]', "Strings", 1400],
   ["money", "/", 'section[data-panel="money"]', "Payback", 1400],
-  ["trading", "/", 'section[data-panel="money"]', "Trading", 1400],
   ["system", "/", 'section[data-panel="system"]', null, 1400],
   ["goodtime", "/", "#gt", null, 1400],
   ["arrange", "/", "#layout-dlg", null, 1100],
