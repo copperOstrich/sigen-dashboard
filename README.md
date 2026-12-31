@@ -948,7 +948,7 @@ hand). Values in `sigen.env` win over the container's environment.
 | `TZ` | Time zone for "today" | `Australia/Sydney` |
 | `RETENTION_DAYS` | Days of minute history to keep | `800` |
 | `SETTINGS_EDIT_FROM` | Who may change settings from the dashboard: blank = devices on the collector's own network; or addresses and ranges, comma separated (`192.168.1.0/24`); or `none` for read-only everywhere | the collector's network |
-| `TRUSTED_HOSTS` | Extra names or addresses (comma separated) the dashboard treats as local when it's opened with them, such as a Tailscale name; others that aren't local are view only | blank |
+| `TRUSTED_HOSTS` | Extra names, addresses or ranges (comma separated) the dashboard treats as local, such as a Tailscale name and `100.64.0.0/10`; others that aren't local are view only | blank |
 | `CORS_ORIGINS` | Other websites (comma separated, like `https://example.com`) allowed to read the API from a browser. Not needed for the dashboard itself | blank |
 
 Simulator only: `SIM_PV_KWP`, `SIM_BATTERY_KWH`, `SIM_INVERTER_KW`, `SIM_EXPORT_LIMIT_KW`,
@@ -1025,10 +1025,11 @@ dashboard's network.
 The same view-only, nothing-identifying treatment applies when the dashboard is reached by a
 name or address that isn't local: anything other than a private IP address, `localhost`, a single
 word like `nas`, or a name ending in `.local`, `.lan`, `.home`, `.internal`, `.home.arpa` or
-`.localdomain`. That covers a port forward to a public address and pages that try to reach your
-dashboard through a look-alike name (DNS rebinding). Tailscale names (`*.ts.net`) and `100.x`
-addresses count as not local; to make changes over Tailscale, add the name or address you use to
-`TRUSTED_HOSTS`.
+`.localdomain`, and to any visitor whose own address isn't on a private network. That covers a
+port forward to a public address and pages that try to reach your dashboard through a look-alike
+name (DNS rebinding). Tailscale names (`*.ts.net`) and `100.x` addresses count as not local; to use
+the dashboard fully over Tailscale, add the name you use and the Tailscale range to `TRUSTED_HOSTS`
+(for example `homeenergy.tailnet-name.ts.net,100.64.0.0/10`).
 
 Other websites can't read the dashboard's data from your browser: the API sends no
 `Access-Control-Allow-Origin` header unless you list a site in `CORS_ORIGINS`, and revealing a

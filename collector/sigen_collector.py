@@ -49,6 +49,7 @@ import shutil
 import signal
 import sqlite3
 import sys
+import socket
 import threading
 import time
 import traceback
@@ -103,13 +104,35 @@ def make_retailer(store):
     return None
 
 
+class DualStackServer(ThreadingHTTPServer):
+    """Listens on IPv6 and IPv4 together, so IPv6 devices at home can reach the dashboard."""
+    address_family = socket.AF_INET6
+
+    def server_bind(self):
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        super().server_bind()
+
+
+def _ipv6_ok():
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as s:
+            s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            s.bind(("::", 0))
+        return True
+    except OSError:
+        return False
+
+
 def main():
     if not SIMULATE and not HOST:
         sys.exit("Set SIGEN_HOST to your inverter's IP address, or SIGEN_SIMULATE=1 to use the simulator.")
     store = Store(DATA_DIR / ("simulator.db" if SIMULATE else "sigen.db"))
     host, port = (start_simulator(store) if SIMULATE else (HOST, PORT))
-    import_folder(store, DATA_DIR, log=log)  # past days from a mySigen export, if any were dropped in
-    reload_bills(store, DATA_DIR, log=log)   # bills imported before they were kept
+    for step in (import_folder, reload_bills):  # past days from a mySigen export; bills imported before
+        try:
+            step(store, DATA_DIR, log=log)
+        except Exception as e:  # noqa: BLE001 - an import must never stop the dashboard starting
+            log(f"Import: {step.__name__} failed: {e.__class__.__name__}: {e}")
     (DATA_DIR / "import").mkdir(exist_ok=True)
     retailer = make_retailer(store)
     if retailer and RETAILER_SINCE:
@@ -175,7 +198,7 @@ def main():
         log(f"Phone alerts on through {NTFY_SERVER} ({', '.join(sorted(notifier.kinds)) or 'nothing selected'}"
             f"{'; weekly summary ' + NOTIFY_WEEKLY if notifier.weekly else ''})")
         threading.Thread(target=notifier.run, daemon=True).start()
-    httpd = ThreadingHTTPServer(("0.0.0.0", HTTP_PORT), Api)
+    httpd = DualStackServer(("::", HTTP_PORT), Api) if socket.has_ipv6 and _ipv6_ok() else ThreadingHTTPServer(("0.0.0.0", HTTP_PORT), Api)
     httpd.daemon_threads = True
     if SETTINGS_PATH:
         log(f"Settings read from {SETTINGS_PATH}")

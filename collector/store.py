@@ -665,16 +665,40 @@ class Store:
             rows = self.db.execute(
                 f"SELECT day, {cols}, MAX(soc), MIN(soc), SUM(ev)/60000.0, MIN(ts), MAX(ts) FROM samples WHERE day>? "
                 "AND total_pv_kwh IS NOT NULL GROUP BY day ORDER BY day", (since,)).fetchall()
+            # days when the counters went backwards (an inverter swap or reset): MAX - MIN would be the
+            # whole lifetime total, so those days add up their forward steps instead
+            # (the day's last reading is below its own peak: SQLite gives the bare columns from the MAX(ts) row)
+            peak = {r[0]: (r[2], r[4]) for r in rows}   # MAX(pv), MAX(load)
+            reset_days = {d for d, _, load, pv in self.db.execute(
+                "SELECT day, MAX(ts), total_load_kwh, total_pv_kwh FROM samples WHERE day>? AND total_pv_kwh IS NOT NULL "
+                "GROUP BY day", (since,))
+                if d in peak and ((load or 0) < (peak[d][1] or 0) - 0.5 or (pv or 0) < (peak[d][0] or 0) - 0.5)}
+            steps = {}
+            for d in reset_days:
+                steps[d] = self.db.execute(f"SELECT {','.join(COUNTERS)} FROM samples WHERE day=? AND total_pv_kwh IS NOT NULL "
+                                           "ORDER BY ts", (d,)).fetchall()
         out, prev_max, prev_ts = [], None, None
         names = ["pv", "load", "import", "export", "charge", "discharge"]
         for r in rows:
             entry = {"day": r[0]}
             mins, maxs = r[1:13:2], r[2:13:2]
+            if r[0] in steps:
+                seq = steps[r[0]]
+                first, last = seq[0], seq[-1]
+                for i, n in enumerate(names):
+                    tot = sum(b[i] - a[i] for a, b in zip(seq, seq[1:]) if a[i] is not None and b[i] is not None and b[i] >= a[i])
+                    if prev_max and prev_max[i] is not None and first[i] is not None and first[i] >= prev_max[i] \
+                            and prev_ts is not None and r[16] - prev_ts <= 26 * 3600:
+                        tot += first[i] - prev_max[i]
+                    entry[n] = round(tot, 2)
+                mins, maxs = first, last   # the next day carries on from the last reading, not the old peak
             # carry on from the previous day's last reading only when it's close: after a long gap
             # with nothing filled in (collector off over a month, an inverter swap) the counters'
             # whole jump would otherwise land on this one day, so count from this day's first reading
             carry = prev_max is not None and prev_ts is not None and r[16] is not None and r[16] - prev_ts <= 26 * 3600
             for i, n in enumerate(names):
+                if r[0] in steps:
+                    break
                 start = prev_max[i] if carry and prev_max[i] is not None and (maxs[i] or 0) >= prev_max[i] else mins[i]
                 entry[n] = round(max(0.0, (maxs[i] or 0) - (start or 0)), 2)
             entry["soc_max"], entry["soc_min"] = round(r[13] or 0, 1), round(r[14] or 0, 1)

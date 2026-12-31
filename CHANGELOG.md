@@ -2,6 +2,28 @@
 
 Release notes for each tagged version. The Docker image is tagged with the same version.
 
+## 2.8.3
+
+Fixes from a second independent audit.
+
+- **A file that can't be read no longer stops the dashboard.** An unreadable upload could make the
+  collector exit on start, and every settings save would restart it into the same failure. Any
+  error now skips that file, and one that stopped the collector part-way is set aside next time
+- **Setting values can't start a new line.** Besides line breaks, characters such as the Unicode
+  line separator are now refused, and `sigen.env` is only split on real line breaks, so a value can
+  never smuggle in another setting. Values are also limited to 2,000 characters
+- **The car's details are hidden on every endpoint** through a public address, including the
+  sessions list, not just the main car data
+- **"Away" also checks the visitor's own address**, not only the name they used, so a script
+  through a port forward can't pass itself off as local. `TRUSTED_HOSTS` now takes ranges too
+- **Spreadsheets** with cells far to the right, too many rows or very large sheets are refused
+  before they can use much memory
+- **A meter reset part-way through a day** (an inverter swap) no longer books the old lifetime
+  total onto that day: the day adds up its forward steps instead
+- A negative upload size is refused, idle connections are closed after a minute, and live updates
+  are limited to 40 connections at once (more fall back to refreshing every 5 seconds)
+- The dashboard now listens on IPv6 as well as IPv4, where the machine has IPv6
+
 ## 2.8.2
 
 Fixes from an independent audit of the code.

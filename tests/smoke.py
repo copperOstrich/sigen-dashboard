@@ -274,6 +274,27 @@ def main():
             if b"PWNED_MARK" in r.read():
                 failures.append("the installer echoed an unsafe Host header")
         print("  ok   the reMarkable installer ignores unsafe host names")
+        # a negative upload size is refused, not read to the end
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as sk:
+            sk.sendall(b"POST /api/settings HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+                       b"Content-Length: -1\r\n\r\n")
+            sk.shutdown(socket.SHUT_WR)
+            reply = sk.recv(200)
+        if b" 400 " not in reply.split(b"\r\n")[0]:
+            failures.append(f"a negative Content-Length got {reply[:40]!r}, not 400")
+        print("  ok   a negative upload size is refused")
+        # IPv6 at home works too, where the machine has it
+        try:
+            with socket.create_connection(("::1", port), timeout=5) as sk:
+                sk.sendall(b"GET /api/settings HTTP/1.1\r\nHost: [::1]\r\nConnection: close\r\n\r\n")
+                data = b""
+                while chunk := sk.recv(65536):
+                    data += chunk
+            if b'"editable": true' not in data and b'"editable":true' not in data:
+                failures.append("settings weren't editable over IPv6 loopback")
+            print("  ok   the dashboard answers on IPv6 and settings can be changed there")
+        except OSError as e:
+            print(f"  --   IPv6 not available here ({e}); skipped")
         for path in ("/", "/api/live"):
             with urllib.request.urlopen(urllib.request.Request(base + path, method="HEAD"), timeout=10) as r:
                 if r.status != 200 or r.read():

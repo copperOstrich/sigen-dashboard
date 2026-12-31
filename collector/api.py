@@ -63,12 +63,36 @@ def trusted_host(host):
         ip = ipaddress.ip_address(h)
         if ip.version == 6 and ip.ipv4_mapped:
             ip = ip.ipv4_mapped
-        return ip.is_private or ip.is_loopback or ip.is_link_local or h in TRUSTED_HOSTS
+        return ip.is_private or ip.is_loopback or ip.is_link_local or h in TRUSTED_HOSTS or _in_ranges(ip, TRUSTED_HOSTS)
     except ValueError:
         pass
     if h in TRUSTED_HOSTS or h == "localhost" or "." not in h:
         return True
     return h.endswith(Api.LOCAL_SUFFIXES)
+
+
+def _in_ranges(ip, items):
+    for c in items:
+        try:
+            if c.strip() and ip in ipaddress.ip_network(c.strip(), strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def local_client(addr):
+    """A client address from the home network: private, loopback, link-local or IPv6 unique-local,
+    one in SETTINGS_EDIT_FROM, or one of TRUSTED_HOSTS given as an address or range."""
+    try:
+        ip = ipaddress.ip_address(str(addr).split("%", 1)[0])
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+    except ValueError:
+        return False
+    if ip.is_private or ip.is_loopback or ip.is_link_local:
+        return True
+    return _in_ranges(ip, [*(SETTINGS_EDIT_FROM or "").split(","), *TRUSTED_HOSTS])
 
 
 def redact_public(path, obj):
@@ -82,18 +106,29 @@ def redact_public(path, obj):
             o["target"] = None                      # the inverter's address on the home network
         if isinstance(o.get("system"), dict):
             o["system"]["serial"] = None
-    elif path == "/api/weather":
+    elif path == "/api/prices":
+        o["site"] = None                            # the retailer's site and meter reference
+    # by what it is, wherever it turns up (the car and fuel summary is in several EV endpoints)
+    if path.startswith("/api/weather") and "location" in o:
         o["location"] = None                        # the site's coordinates and place name
-    elif path == "/api/ev" and isinstance(o.get("fuel"), dict):
+    if isinstance(o.get("fuel"), dict):
         f = o["fuel"]
         f.update(ev_model="your car", car="the petrol car", exclude=None,
                  stations=[{} for _ in (f.get("stations") or [])])   # nearby stations give away the suburb
-    elif path == "/api/prices":
-        o["site"] = None                            # the retailer's site and meter reference
+    for k in ("ev_model", "station", "stations", "address", "lat", "lon", "latitude", "longitude", "serial"):
+        if k in o and path not in ("/api/live", "/api/stream"):
+            o[k] = [{} for _ in o[k]] if isinstance(o[k], list) else None
     return o
 
 class Api(BaseHTTPRequestHandler):
     server_version = "SigenDash/" + VERSION
+    timeout = 60             # a connection that sends nothing for a minute is closed (no thread held for ever)
+
+    def setup(self):
+        super().setup()
+        a = str(self.client_address[0])
+        if a.lower().startswith("::ffff:") and "." in a:   # IPv4 through the dual-stack listener
+            self.client_address = (a[7:], *self.client_address[1:])
     collector = None
     store = None
     retailer = None
@@ -138,12 +173,15 @@ class Api(BaseHTTPRequestHandler):
     LOCAL_SUFFIXES = (".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain")
 
     def _away(self):
-        """True when the request came through a reverse proxy (a public web address, a tunnel), or was
-        addressed to a name that isn't a home-network one. The second catches a port forward, which
-        adds no proxy headers, and DNS rebinding (a site whose name is pointed at the dashboard)."""
+        """True when the request came through a reverse proxy (a public web address, a tunnel), was
+        addressed to a name that isn't a home-network one (DNS rebinding, a port forward reached by
+        name), or came from an address that isn't (a port forward reached by a script, which can send
+        any Host it likes)."""
         if any(self.headers.get(h) for h in self.PROXY_HEADERS):
             return True
-        return not trusted_host(self.headers.get("Host") or "")
+        if not trusted_host(self.headers.get("Host") or ""):
+            return True
+        return not local_client(self.client_address[0])
 
     def _settings_access(self):
         if self._away():
@@ -198,6 +236,8 @@ class Api(BaseHTTPRequestHandler):
                 self.collector._backup_at = 0
                 return self._json(res, 200 if res.get("ok") else 500)
             n = int(self.headers.get("Content-Length") or 0)
+            if n < 0:
+                return self._json({"error": "bad length"}, 400)
             if n > (60_000_000 if url.path == "/api/import" else 100_000):
                 return self._json({"error": "too large"}, 413)
             body = json.loads(self.rfile.read(n) or b"{}")
@@ -691,7 +731,22 @@ class Api(BaseHTTPRequestHandler):
             out["calendar"] = c[1]
         return self._json(out)
 
+    STREAM_MAX = 40          # live-update connections at once; more fall back to polling
+    _streams = 0
+    _streams_lock = threading.Lock()
+
     def _stream(self):
+        with Api._streams_lock:
+            if Api._streams >= Api.STREAM_MAX:
+                return self._json({"error": "too many live connections"}, 503)
+            Api._streams += 1
+        try:
+            self._stream_loop()
+        finally:
+            with Api._streams_lock:
+                Api._streams -= 1
+
+    def _stream_loop(self):
         self._headers(200, "text/event-stream", {"Connection": "keep-alive"})
         c = self.collector
         seen = -1

@@ -876,6 +876,84 @@ class AuditFixes(unittest.TestCase):
             self.assertFalse(t(bad), bad)
 
 
+class SecondAudit(unittest.TestCase):
+    """The 2.8.3 fixes from the second independent audit."""
+
+    def test_bad_import_never_stops_the_collector(self):
+        with tempfile.TemporaryDirectory() as d:
+            imp = Path(d) / "import"
+            imp.mkdir()
+            (imp / "huge.csv").write_text("a,b\n" + "x" * 200_000 + ",1\n")   # csv.Error: field too large
+            (imp / "stuck.csv").write_text("a,b\n")
+            (imp / ".importing").write_text("stuck.csv")                       # died reading it last time
+            logs = []
+            importer.import_folder(object(), d, log=logs.append)                 # must not raise
+            self.assertTrue((imp / "huge.csv.skipped").exists())
+            self.assertTrue((imp / "stuck.csv.skipped").exists())
+            self.assertFalse((imp / ".importing").exists())
+
+    def test_setting_values_cant_start_new_lines(self):
+        for bad in ("Tesla\u2028WEB_DIR=/", "a\u2029b", "a\x85b", "a\x0bb", "a\x0cb", "a\x1cb", "a\x1eb", "a\nb", "a\x00b"):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                settings.validate("EV_MODEL", bad)
+        with self.assertRaises(ValueError):
+            settings.validate("EV_MODEL", "x" * 3000)
+        self.assertEqual(settings.validate("EV_MODEL", "Škoda Enyaq"), "Škoda Enyaq")
+        with tempfile.TemporaryDirectory() as d:   # and a file that somehow has one is read as one line
+            f = Path(d) / "sigen.env"
+            f.write_text("EV_MODEL=Tesla\u2028WEB_DIR=/\nSOLAR_KWP=6\n", encoding="utf-8")
+            v = settings.read_file(f)
+            self.assertNotIn("WEB_DIR", v)
+            settings.write_file(f, {"SOLAR_KWP": "7"})
+            settings.write_file(f, {"SOLAR_KWP": "8"})
+            self.assertFalse(f.read_text(encoding="utf-8").endswith("\n\n"))   # no blank line added per save
+
+    def test_ev_sessions_redacted(self):
+        import api
+        fuel = {"ev_model": "SecretModel", "car": "X", "exclude": ["costco"], "stations": [{"name": "Shop", "address": "1 St"}]}
+        for path in ("/api/ev", "/api/ev-sessions", "/api/ev-log"):
+            o = api.redact_public(path, {"fuel": dict(fuel), "sessions": []})
+            self.assertNotIn("SecretModel", str(o), path)
+            self.assertNotIn("Shop", str(o), path)
+
+    def test_local_client(self):
+        import api
+        for ok in ("192.168.1.5", "10.1.2.3", "127.0.0.1", "::1", "fe80::1%eth0", "fd00::5", "::ffff:192.168.1.9"):
+            self.assertTrue(api.local_client(ok), ok)
+        for bad in ("1.2.3.4", "8.8.8.8", "2001:4860::1", "::ffff:8.8.8.8", "100.64.1.2", "junk"):
+            self.assertFalse(api.local_client(bad), bad)
+
+    def test_xlsx_far_column_refused(self):
+        import io as _io
+        import zipfile as _zf
+        sheet = ('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+                 '<row r="1"><c r="ZZZZZ1" t="inlineStr"><is><t>x</t></is></c></row></sheetData></worksheet>')
+        b = _io.BytesIO()
+        with _zf.ZipFile(b, "w") as z:
+            z.writestr("xl/worksheets/sheet1.xml", sheet)
+        with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as f:
+            f.write(b.getvalue())
+        with self.assertRaises(ValueError):
+            importer.read_xlsx(f.name)
+
+    def test_counter_reset_mid_day(self):
+        from datetime import timedelta
+        import sigen_collector as sc
+        st = sc.Store(Path(tempfile.mkdtemp()) / "t.db")
+        base = datetime.now(sc.TZ).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=5)
+        rows = []
+        for h in range(48):
+            t = base + timedelta(hours=h)
+            # day 1: 50,000 rising 0.5 an hour; day 2 at noon the inverter is replaced and counts from 0
+            v = 50000 + h * 0.5 if h < 36 else (h - 36) * 0.5
+            rows.append((int(t.timestamp()), t.date().isoformat(), 0, 0, 0, 0, 50, v, v, 0, 0, 0, 0))
+        st.insert(rows)
+        days = {e["day"]: e for e in st._daily_since((base - timedelta(days=1)).date().isoformat())}
+        d2 = days[(base + timedelta(days=1)).date().isoformat()]
+        self.assertLess(d2["pv"], 13)          # about 11.5 kWh (0.5 x 23 steps), not 50,000
+        self.assertGreater(d2["pv"], 10)
+
+
 class Versions(unittest.TestCase):
     """The dashboard's version and the newest changelog entry match."""
 

@@ -204,8 +204,8 @@ SCHEMA = [
        "(192.168.1.0/24), or none to make this page read-only everywhere.", "cidrs", "",
        placeholder="the collector's own network"),
     _s("TRUSTED_HOSTS", COLLECTOR, "Also local when opened as",
-       "Names or addresses, comma separated, that count as your home network when the dashboard is opened "
-       "with them (a Tailscale name, say). Other names that aren't local are view only.", "text", "",
+       "Names, addresses or ranges, comma separated, that count as your home network when the dashboard is opened "
+       "with them or reached from them (a Tailscale name and 100.64.0.0/10, say). Others that aren't local are view only.", "text", "",
        placeholder="private addresses, single names and .local only"),
     _s("CORS_ORIGINS", COLLECTOR, "Other sites that may read the data",
        "Websites, comma separated (https://example.com), allowed to read the dashboard's data from a "
@@ -241,10 +241,12 @@ def parse_line(line):
     return key, value
 
 
+# The file is split on "\n" only: str.splitlines() would also split on characters such as U+2028,
+# which would let one setting's value start a new line with another setting in it.
 def read_file(path):
     out = {}
     if path and Path(path).is_file():
-        for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        for line in Path(path).read_text(encoding="utf-8-sig").split("\n"):
             kv = parse_line(line)
             if kv:
                 out[kv[0]] = kv[1]
@@ -262,7 +264,9 @@ def _fmt(value):
 def write_file(path, changes):
     """Set each KEY in changes, keeping comments and order; new keys go at the end. Backs up first."""
     path = Path(path)
-    lines = path.read_text(encoding="utf-8-sig").splitlines() if path.is_file() else []
+    lines = path.read_text(encoding="utf-8-sig").split("\n") if path.is_file() else []
+    if lines and lines[-1] == "":
+        lines.pop()   # the file's final newline
     todo = dict(changes)
     out = []
     for line in lines:
@@ -303,8 +307,10 @@ def validate(key, value, all_values=None):
     """Clean value, or raises ValueError with a message for the page."""
     s = BY_KEY.get(key)
     value = (value or "").strip()
-    if "\n" in value or "\r" in value:
-        raise ValueError("Must be on one line")
+    if value.splitlines() not in ([value], []) or any(ord(ch) < 32 or 0x7f <= ord(ch) < 0xa0 for ch in value):
+        raise ValueError("Must be on one line, with no control characters")
+    if len(value) > 2000:
+        raise ValueError("Too long")
     if '"' in value and "'" in value:
         raise ValueError("Can't contain both kinds of quote mark")
     if not s or value == "":

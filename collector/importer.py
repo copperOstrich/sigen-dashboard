@@ -60,7 +60,9 @@ def _col_index(ref):
 
 # A spreadsheet is a zip: a small file can unpack to gigabytes (a "zip bomb"). A year of mySigen
 # history unpacks to a few MB, so anything far bigger is refused before it's read.
-XLSX_PART_MAX = 200 * 1024 * 1024
+XLSX_PART_MAX = 20 * 1024 * 1024
+XLSX_MAX_COLS = 64        # exports have about 20 columns; a cell far to the right would make every row huge
+XLSX_MAX_ROWS = 200_000
 
 
 def _xlsx_part(z, name):
@@ -96,8 +98,13 @@ def read_xlsx(path):
                 text = shared[int(v.text)]
             else:
                 text = v.text or ""
-            vals[_col_index(c.get("r"))] = text
+            col = _col_index(c.get("r"))
+            if col >= XLSX_MAX_COLS:
+                raise ValueError(f"a cell in column {col + 1}: too wide to be an export")
+            vals[col] = text
         if vals:
+            if len(rows) >= XLSX_MAX_ROWS:
+                raise ValueError("too many rows to be an export")
             rows.append([vals.get(i, "") for i in range(max(vals) + 1)])
     return rows
 
@@ -233,52 +240,87 @@ def import_folder(store, data_dir, log=print):
     if not folder.is_dir():
         return 0
     total = 0
+    # a file being read when the collector died (out of memory, say) is set aside, not retried for ever
+    marker = folder / ".importing"
+    try:
+        stuck = folder / marker.read_text().strip()
+        if stuck.name and stuck.is_file():
+            log(f"Import: skipped {stuck.name}: reading it stopped the collector last time")
+            stuck.rename(stuck.with_name(stuck.name + ".skipped"))
+    except OSError:
+        pass
+    marker.unlink(missing_ok=True)
     files = [f for f in sorted(folder.iterdir()) if f.suffix.lower() in (".xlsx", ".csv") and not f.name.startswith(".")]
     bills = []
     for f in files:
-        if f.suffix.lower() == ".csv":
-            try:
-                rows = read_rows(f)
-                b = parse_bills(rows)
-                usage = None if b is not None else parse_amber_usage(rows)
-            except (ValueError, OSError, IndexError) as e:
-                log(f"Import: skipped {f.name}: {e}")
-                f.rename(f.with_name(f.name + ".skipped"))
-                continue
-            if b is not None:
-                bills.append((f, b))
-                continue
-            if usage is not None:
-                intervals = usage.pop("_intervals", [])
-                store.save_amber_days(usage, source="csv")
-                store.save_csv_prices(intervals)
-                est = sum(1 for v in usage.values() if v["estimated"])
-                net = sum(v["import_cost"] + v["export_cost"] for v in usage.values()) / 100
-                log(f"Import: {f.name}: Amber usage for {len(usage)} day{'' if len(usage) == 1 else 's'}, {min(usage)} to {max(usage)}, "
-                    f"net ${net:.2f}" + (f" ({est} days still have estimated reads)" if est else ""))
-                f.rename(f.with_name(f.name + ".imported"))
-                continue
         try:
-            days = parse_daily(read_rows(f))
-        except (ValueError, zipfile.BadZipFile, ET.ParseError, OSError, KeyError, IndexError) as e:
+            marker.write_text(f.name)
+        except OSError:
+            pass
+        try:
+            total += _import_one(store, f, bills, log)
+        except Exception as e:  # noqa: BLE001 - one bad file must never stop the collector
+            log(f"Import: skipped {f.name}: {e.__class__.__name__}: {e}")
+            try:
+                f.rename(f.with_name(f.name + ".skipped"))
+            except OSError:
+                pass
+        finally:
+            marker.unlink(missing_ok=True)
+    for f, bs in bills:  # after the days, so each bill can be spread over them
+        try:
+            for b in bs:
+                store.save_bill(b, source=f.name)
+                r = store.apply_bill(b)
+                log(f"Import: {f.name}: bill {b['start']} to {b['end']}: ${b['energy_cost']:.2f} energy, "
+                    f"${b['export_credit']:.2f} credit, spread over {r['filled']} days"
+                    + (f" ({r['known']} days already had costs)" if r["known"] else "")
+                    + ("" if r["filled"] else "; no days without costs and with imported figures to spread it over"))
+            f.rename(f.with_name(f.name + ".imported"))
+        except Exception as e:  # noqa: BLE001
+            log(f"Import: skipped {f.name}: {e.__class__.__name__}: {e}")
+            try:
+                f.rename(f.with_name(f.name + ".skipped"))
+            except OSError:
+                pass
+    return total
+
+
+def _import_one(store, f, bills, log):
+    """Import one file; returns mySigen days imported. Bills are collected in `bills` for later."""
+    if f.suffix.lower() == ".csv":
+        try:
+            rows = read_rows(f)
+            b = parse_bills(rows)
+            usage = None if b is not None else parse_amber_usage(rows)
+        except (ValueError, OSError, IndexError) as e:
             log(f"Import: skipped {f.name}: {e}")
             f.rename(f.with_name(f.name + ".skipped"))
-            continue
-        n = store.save_imported_days(days, source=f"mySigen {f.name}")
-        first, last = min(days), max(days)
-        log(f"Import: {f.name}: {len(days)} days, {first} to {last} ({n} new or updated)")
-        f.rename(f.with_name(f.name + ".imported"))
-        total += n
-    for f, bs in bills:  # after the days, so each bill can be spread over them
-        for b in bs:
-            store.save_bill(b, source=f.name)
-            r = store.apply_bill(b)
-            log(f"Import: {f.name}: bill {b['start']} to {b['end']}: ${b['energy_cost']:.2f} energy, "
-                f"${b['export_credit']:.2f} credit, spread over {r['filled']} days"
-                + (f" ({r['known']} days already had costs)" if r["known"] else "")
-                + ("" if r["filled"] else "; no days without costs and with imported figures to spread it over"))
-        f.rename(f.with_name(f.name + ".imported"))
-    return total
+            return 0
+        if b is not None:
+            bills.append((f, b))
+            return 0
+        if usage is not None:
+            intervals = usage.pop("_intervals", [])
+            store.save_amber_days(usage, source="csv")
+            store.save_csv_prices(intervals)
+            est = sum(1 for v in usage.values() if v["estimated"])
+            net = sum(v["import_cost"] + v["export_cost"] for v in usage.values()) / 100
+            log(f"Import: {f.name}: Amber usage for {len(usage)} day{'' if len(usage) == 1 else 's'}, {min(usage)} to {max(usage)}, "
+                f"net ${net:.2f}" + (f" ({est} days still have estimated reads)" if est else ""))
+            f.rename(f.with_name(f.name + ".imported"))
+            return 0
+    try:
+        days = parse_daily(read_rows(f))
+    except (ValueError, zipfile.BadZipFile, ET.ParseError, OSError, KeyError, IndexError) as e:
+        log(f"Import: skipped {f.name}: {e}")
+        f.rename(f.with_name(f.name + ".skipped"))
+        return 0
+    n = store.save_imported_days(days, source=f"mySigen {f.name}")
+    first, last = min(days), max(days)
+    log(f"Import: {f.name}: {len(days)} days, {first} to {last} ({n} new or updated)")
+    f.rename(f.with_name(f.name + ".imported"))
+    return n
 
 
 UPLOAD_MAX = 40 * 1024 * 1024
