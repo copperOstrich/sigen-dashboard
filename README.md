@@ -170,13 +170,13 @@ seasons (**Long term**).
   <img alt="Solar panel, Strings tab: power from four PV strings over a day, with each string's energy, share, peak and against usual" src="docs/screenshots/strings-light.png">
 </picture>
 
-**Money**: how far the system is towards paying for itself, with a graph of the savings adding up
-since it was switched on against what it cost, and each view carried on at its recent rate to the
-day it pays for itself.
+**Money**: how far the system is towards paying for itself, with a graph of what's left to pay
+off, counting down from the system's cost to zero like a loan balance, and each view carried on at
+its recent rate to the day it reaches zero.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/money-dark.png">
-  <img alt="Money panel: how much of the system has been paid back, and a graph of savings over time against the system cost, projected to the payback date" src="docs/screenshots/money-light.png">
+  <img alt="Money panel: how much of the system has been paid back, and a graph of what's left to pay off counting down to zero, projected to the payback date" src="docs/screenshots/money-light.png">
 </picture>
 
 **System**: inverter status, alarms, data feeds and recent events, beside insulation and
@@ -406,10 +406,11 @@ The **Money** panel needs retailer prices (above) and a little setup (Settings >
   counted against the fuel a comparable car would have burnt. Days before the collector started
   are estimated at the average daily saving; the payback date is a projection from the last 12
   months (or what's recorded so far).
-* **The graph**: savings added up since the system was switched on (dotted while estimated, before
-  the collector started), the system cost as a line across, and each view carried on (dashed) at
-  its recent daily saving to where it crosses that line. Click a view in the legend to show or hide
-  it; the Default Market Offer views start hidden.
+* **The graph**: what's left to pay off, starting at the system's cost on the day it was switched
+  on and falling as the savings come in (dotted while estimated, before the collector started),
+  then carried on (dashed) at each view's recent daily saving down to zero, the day it pays for
+  itself. The dollar scale is on the right, beside today and the projection. Click a view in the
+  legend to show or hide it; the Default Market Offer views start hidden.
 
 Bills (Settings > Bills) set their periods' costs exactly; Settings shows each one beside what
 the data had.

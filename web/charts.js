@@ -35,11 +35,19 @@
       const d = new Date(t0 * 1000); d.setDate(1); d.setHours(0, 0, 0, 0);
       const months = [];
       while (d.getTime() / 1000 <= t1) { if (d.getTime() / 1000 >= t0) months.push(new Date(d)); d.setMonth(d.getMonth() + 1); }
-      const every = Math.max(1, Math.ceil(months.length / maxLabels));
-      months.forEach((m, i) => {
-        if (i % every) return;
-        out.push({ t: m.getTime() / 1000, label: m.toLocaleDateString([], m.getMonth() === 0 ? { month: "short", year: "numeric" } : { month: "short" }) });
-      });
+      if (months.length / maxLabels > 6) {
+        // years: a label on each January (every few years if they don't fit)
+        const jans = months.filter((m) => m.getMonth() === 0);
+        const k = Math.max(1, Math.ceil(jans.length / maxLabels));
+        jans.forEach((m, i) => { if (!(i % k)) out.push({ t: m.getTime() / 1000, label: String(m.getFullYear()) }); });
+      } else {
+        // every 1, 2, 3, 4 or 6 months, lined up so January (with its year) is always one of them
+        const every = [1, 2, 3, 4, 6].find((e) => months.length / e <= maxLabels) || 6;
+        months.forEach((m) => {
+          if (m.getMonth() % every) return;
+          out.push({ t: m.getTime() / 1000, label: m.toLocaleDateString([], m.getMonth() === 0 ? { month: "short", year: "numeric" } : { month: "short" }) });
+        });
+      }
     } else {
       const days = span / 86400;
       let every = days <= 8 ? 1 : days <= 16 ? 2 : 5;
@@ -78,7 +86,8 @@
     const W = Math.max(280, wrap.clientWidth), H = opts.height || 260;
     // opts.y2 = { min, max, ticks, fmt }: a second scale on the right for series with axis: 2
     const Y2 = opts.y2 || null;
-    const m = { l: 46, r: Y2 ? 44 : 10, t: 10, b: 26 };
+    // opts.yRight: the main scale's labels on the right instead of the left
+    const m = opts.yRight ? { l: 10, r: 52, t: 10, b: 26 } : { l: 46, r: Y2 ? 44 : 10, t: 10, b: 26 };
     const visible = opts.series.filter((s) => !opts.hidden || !opts.hidden.has(s.key));
     let lo = opts.yMin ?? Infinity, hi = opts.yMax ?? -Infinity;
     if (opts.yMin == null || opts.yMax == null) {
@@ -126,7 +135,8 @@
     }
     for (const tv of ticks) {
       svg.append(el("line", { class: tv === 0 ? "zero" : "gridline", x1: m.l, x2: W - m.r, y1: y(tv), y2: y(tv) }));
-      svg.append(el("text", { class: "axis-label", x: m.l - 8, y: y(tv) + 4, "text-anchor": "end", text: opts.yFmt ? opts.yFmt(tv) : tv }));
+      svg.append(el("text", { class: "axis-label", x: opts.yRight ? W - m.r + 8 : m.l - 8, y: y(tv) + 4,
+        "text-anchor": opts.yRight ? "start" : "end", text: opts.yFmt ? opts.yFmt(tv) : tv }));
     }
     if (Y2) for (const tv of Y2.ticks || [lo2, (lo2 + hi2) / 2, hi2]) {
       svg.append(el("text", { class: "axis-label", x: W - m.r + 8, y: y2(tv) + 4, "text-anchor": "start", text: Y2.fmt ? Y2.fmt(tv) : tv }));
@@ -188,9 +198,14 @@
       });
       tip.innerHTML = "";
       tip.append(el("div", { class: "t", text: opts.tipTitle ? opts.tipTitle(t[i]) : new Date(t[i] * 1000).toLocaleString() }));
+      const seen = new Set();
       for (const s of visible) {
+        // opts.tipSkipEmpty: leave out series with nothing at this point, and repeats of a label
+        // (one view drawn in parts: estimated, recorded, projected)
+        if (opts.tipSkipEmpty && (s.values[i] == null || seen.has(s.tipLabel || s.label))) continue;
+        seen.add(s.tipLabel || s.label);
         tip.append(el("div", { class: "r" },
-          el("span", {}, el("i", { style: `background:${s.color}` }), s.label),
+          el("span", {}, el("i", { style: `background:${s.color}` }), s.tipLabel || s.label),
           el("b", { text: (opts.tipFmt || opts.yFmt || String)(s.values[i], s) })));
       }
       tipPosition(tip, wrap, xi, 0);

@@ -252,8 +252,9 @@
   // ------------------------------------------------------------ money
   const money$ = (v, d = 0) => (v == null ? "–" : `${v < 0 ? "−" : ""}$${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d })}`);
   const mName = (m) => new Date(m + "-15T12:00:00").toLocaleDateString([], { month: "short", year: "2-digit" });
-  // savings added up over time, against what the system cost; dashed lines carry each view on at
-  // its recent daily saving to the day it pays for itself
+  // what's left to pay off, counting down from the system's cost to zero like a loan balance:
+  // dotted while estimated (before readings began), solid for the days recorded, and dashed from
+  // today at each view's recent daily saving down to zero, the day it pays for itself
   let pbData = null;
   const PB_COLORS = ["var(--solar)", "var(--ev)", "var(--grid)", "var(--battery)"];
   function drawPayback() {
@@ -270,43 +271,43 @@
     if (!all.length) { box.hidden = true; return; }
     box.hidden = false;
     const nowT = Math.round(Date.now() / 1000);
-    // how far to draw: to the latest payback date, or two years on if a view never gets there
     let end = nowT + 86400 * 30;
     for (const v of views) {
       if (v.x.payback_date) end = Math.max(end, day0(v.x.payback_date) + 86400 * 60);
       else if (!v.x.paid_back) end = Math.max(end, nowT + 86400 * 730);
     }
-    const start = Math.min(...views.map((v) => day0(v.x.running.points[0][0])));
+    const start = Math.min(...all.map((v) => day0(v.x.running.points[0][0])));
     const step = Math.max(86400, Math.round((end - start) / 360 / 86400) * 86400);   // about 360 points
     const t = []; for (let x = start; x <= end; x += step) t.push(x);
-    const series = [];
+    const series = [], cost = pb.cost;
     for (const v of views) {
       const pts = v.x.running.points.map(([d, y]) => [day0(d), y]);
       const tracked = day0(v.x.running.tracked_from), last = pts[pts.length - 1];
-      const at = (x) => {               // the running total at time x (straight between points)
+      const left = (y) => Math.max(0, cost - y);
+      const at = (x) => {               // left to pay at time x (straight between points)
         if (x < pts[0][0] || x > last[0]) return null;
         let i = 1; while (i < pts.length && pts[i][0] < x) i++;
-        if (i >= pts.length) return last[1];
+        if (i >= pts.length) return left(last[1]);
         const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
-        return x1 === x0 ? y1 : y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+        return left(x1 === x0 ? y1 : y0 + (y1 - y0) * (x - x0) / (x1 - x0));
       };
+      const zeroAt = v.x.per_day > 0 ? last[0] + (cost - last[1]) / v.x.per_day * 86400 : null;
       const proj = (x) => {
-        if (x < last[0] || v.x.paid_back || !(v.x.per_day > 0)) return null;
-        const y = last[1] + v.x.per_day * (x - last[0]) / 86400;
-        return y <= pb.cost * 1.04 ? y : null;
+        if (x < last[0] || v.x.paid_back || zeroAt == null || x > zeroAt + step) return null;
+        return left(last[1] + v.x.per_day * (x - last[0]) / 86400);
       };
       const est = t.map((x) => (x <= tracked ? at(x) : null));
-      if (est.some((y) => y != null)) series.push({ key: v.label + "e", label: `${v.label}, estimated`, color: v.color, dash: "2 3", values: est });
-      series.push({ key: v.label, label: v.label, color: v.color, values: t.map((x) => (x >= tracked - step ? at(x) : null)) });
-      series.push({ key: v.label + "p", label: `${v.label}, projected`, color: v.color, dash: "6 4", values: t.map((x) => proj(x)) });
+      const base = { color: v.color, tipLabel: v.label };
+      if (est.some((y) => y != null)) series.push({ ...base, key: v.label + "e", label: `${v.label}, estimated`, dash: "2 3", values: est });
+      series.push({ ...base, key: v.label, label: v.label, values: t.map((x) => (x >= tracked - step ? at(x) : null)) });
+      series.push({ ...base, key: v.label + "p", label: `${v.label}, projected`, dash: "6 4", values: t.map((x) => proj(x)) });
     }
-    series.push({ key: "cost", label: `System cost, ${money$(pb.cost)}`, color: "var(--ink-2)", dash: "4 4", values: t.map(() => pb.cost) });
     const lg = $("pb-legend"); lg.innerHTML = "";
     for (const v of all) {
       const on = !off.includes(v.label);
       const b = el("button", { type: "button", class: "legend-item pb-toggle" + (on ? "" : " off"), "aria-pressed": String(on),
         title: on ? "Hide this line" : "Show this line" }, el("span", { class: "sw", style: `border-color:${v.color}` }),
-        v.label + (v.x.paid_back ? ", paid back" : v.x.payback_date ? `, paid back ${new Date(v.x.payback_date + "T12:00:00").toLocaleDateString([], { month: "short", year: "numeric" })}` : ""));
+        v.label + (v.x.paid_back ? ", paid off" : v.x.payback_date ? `, paid off ${new Date(v.x.payback_date + "T12:00:00").toLocaleDateString([], { month: "short", year: "numeric" })}` : ""));
       b.addEventListener("click", () => {
         const next = on ? [...off, v.label] : off.filter((x) => x !== v.label);
         try { localStorage.setItem("sigen.pb.off", JSON.stringify(next)); } catch (e) { /* private mode */ }
@@ -314,15 +315,14 @@
       });
       lg.append(b);
     }
-    lg.append(el("span", { class: "legend-item" }, el("span", { class: "sw dash", style: "border-color:var(--ink-2)" }), `System cost, ${money$(pb.cost)}`),
-      el("span", { class: "legend-item muted", text: "dotted: estimated · dashed: projected" }));
-    const k = pb.cost >= 10000;
-    C.lineChart(box, { t, series, height: 260, gapSeconds: step * 2, yMin: 0, yMax: Math.ceil(pb.cost * 1.08 / 1000) * 1000,
-      markerT: nowT, markerLabel: "Today",
+    lg.append(el("span", { class: "legend-item muted", text: `left to pay off from ${money$(cost)} · dotted: estimated · dashed: projected` }));
+    const k = cost >= 10000;
+    C.lineChart(box, { t, series, height: 260, gapSeconds: step * 2, yMin: 0, yMax: Math.ceil(cost / 1000) * 1000,
+      yRight: true, tipSkipEmpty: true, markerT: nowT, markerLabel: "Today",
       yFmt: (y) => (k ? `$${Math.round(y / 1000)}k` : `$${Math.round(y)}`),
-      tipFmt: (y) => (y == null ? "–" : money$(y)),
+      tipFmt: (y) => (y == null ? "–" : y <= 0 ? "paid off" : `${money$(y)} left`),
       tipTitle: (x) => new Date(x * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }),
-      ariaLabel: `Savings added up since the system was switched on, against its cost of ${money$(pb.cost)}` });
+      ariaLabel: `What's left to pay off the system's ${money$(cost)}, counting down to zero` });
   }
 
   async function loadMoney() {

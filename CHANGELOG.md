@@ -2,6 +2,18 @@
 
 Release notes for each tagged version. The Docker image is tagged with the same version.
 
+## 2.8.1
+
+- **The payback graph counts down to zero.** It now shows what's left to pay off, starting at the
+  system's cost and falling like a loan balance; each view's projection ends where it reaches $0,
+  the day it pays for itself. The separate cost line is gone, since zero is now the finish line
+- The graph's dollar scale is on the right, beside today and the projection
+- The tooltip shows one line per view ("$21,084 left"), whichever part you point at: estimated,
+  recorded or projected, instead of every part of every view
+- **Years on long time axes.** Charts spanning years label each year ("2028"), and ones spanning
+  months line their labels up so January carries its year ("Jan 2027"), instead of repeating
+  "May, Nov" with no year. This also tidies the Lifetime chart
+
 ## 2.8.0
 
 - **Payback graph.** Money now shows the savings adding up over time since the system was switched
