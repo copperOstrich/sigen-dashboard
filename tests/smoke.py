@@ -287,10 +287,10 @@ def main():
         try:
             with socket.create_connection(("::1", port), timeout=5) as sk:
                 sk.sendall(b"GET /api/settings HTTP/1.1\r\nHost: [::1]\r\nConnection: close\r\n\r\n")
-                data = b""
+                v6 = b""
                 while chunk := sk.recv(65536):
-                    data += chunk
-            if b'"editable": true' not in data and b'"editable":true' not in data:
+                    v6 += chunk
+            if b'"editable": true' not in v6 and b'"editable":true' not in v6:
                 failures.append("settings weren't editable over IPv6 loopback")
             print("  ok   the dashboard answers on IPv6 and settings can be changed there")
         except OSError as e:
