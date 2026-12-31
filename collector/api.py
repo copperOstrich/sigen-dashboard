@@ -1,4 +1,5 @@
 """The HTTP API and static files (the dashboard, Settings page and widget)."""
+import ipaddress
 import json
 import mimetypes
 import os
@@ -48,6 +49,28 @@ from registers import (EMS_WORK_MODE, INVERTER, MAX_PV_STRINGS, ON_OFF_GRID, PLA
 
 # ---------------------------------------------------------------- HTTP
 
+def trusted_host(host):
+    """A Host header that only a home-network visitor would send: a private or loopback IP address,
+    localhost, a single word (a NAS name), a local suffix, or one listed in TRUSTED_HOSTS."""
+    h = host.strip().lower()
+    if h.startswith("["):                       # [ipv6]:port
+        h = h[1:h.find("]")] if "]" in h else h[1:]
+    elif h.count(":") == 1:
+        h = h.rsplit(":", 1)[0]                 # name:port
+    if not h:
+        return False
+    try:
+        ip = ipaddress.ip_address(h)
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        return ip.is_private or ip.is_loopback or ip.is_link_local or h in TRUSTED_HOSTS
+    except ValueError:
+        pass
+    if h in TRUSTED_HOSTS or h == "localhost" or "." not in h:
+        return True
+    return h.endswith(Api.LOCAL_SUFFIXES)
+
+
 def redact_public(path, obj):
     """What a visitor through a public web address (a reverse proxy) shouldn't see: anything that
     identifies the household or points at its network. The energy figures stay."""
@@ -90,7 +113,12 @@ class Api(BaseHTTPRequestHandler):
     def _headers(self, code, ctype, extra=None):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
-        self.send_header("Access-Control-Allow-Origin", "*")
+        # other sites can't read the API from a browser, unless listed in CORS_ORIGINS (it has no login,
+        # so a page open on a home device could otherwise read it in the background)
+        origin = (self.headers.get("Origin") or "").rstrip("/")
+        if origin and origin in CORS_ORIGINS and not self._away():
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Cache-Control", "no-store")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
@@ -107,9 +135,15 @@ class Api(BaseHTTPRequestHandler):
     # public web address, a tunnel), even if it seems to come from this machine or the home network.
     PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Forwarded", "X-Real-IP", "Via")
 
+    LOCAL_SUFFIXES = (".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain")
+
     def _away(self):
-        """True when the request came through a reverse proxy, such as a public web address."""
-        return any(self.headers.get(h) for h in self.PROXY_HEADERS)
+        """True when the request came through a reverse proxy (a public web address, a tunnel), or was
+        addressed to a name that isn't a home-network one. The second catches a port forward, which
+        adds no proxy headers, and DNS rebinding (a site whose name is pointed at the dashboard)."""
+        if any(self.headers.get(h) for h in self.PROXY_HEADERS):
+            return True
+        return not trusted_host(self.headers.get("Host") or "")
 
     def _settings_access(self):
         if self._away():
@@ -123,8 +157,13 @@ class Api(BaseHTTPRequestHandler):
         fv = settings_page.read_file(path)
         reveal = q.get("reveal", [""])[0]
         if reveal:
-            if not editable:
-                return self._json({"error": "Settings can only be read from your home network"}, 403)
+            # a stored key: home network only, and only asked for by the dashboard's own Settings page
+            # (the browser says which site a request comes from; another site's page gets nothing)
+            site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+            origin = self.headers.get("Origin")
+            if not editable or site not in ("", "same-origin", "none") or (origin and urlparse(origin).netloc != self.headers.get("Host")) \
+                    or self.headers.get("X-Sigen-Reveal") != "1":
+                return self._json({"error": "Settings can only be read from the dashboard's Settings page on your home network"}, 403)
             return self._json({"key": reveal, "value": fv.get(reveal, CONTAINER_ENV.get(reveal, ""))})
         out = settings_page.describe(path, fv, CONTAINER_ENV, os.environ, editable, hide_all=self._away())
         out.update(reason=why, version=VERSION, client=self.client_address[0] if editable else None)
@@ -138,8 +177,9 @@ class Api(BaseHTTPRequestHandler):
         if not editable:
             return f"Settings can't be changed from here: {why}"
         origin = self.headers.get("Origin")
+        site = (self.headers.get("Sec-Fetch-Site") or "").lower()
         if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json" or (
-                origin and urlparse(origin).netloc != self.headers.get("Host")):
+                origin and urlparse(origin).netloc != self.headers.get("Host")) or site not in ("", "same-origin", "none"):
             return "Changes are only accepted from the dashboard itself"
         return None
 
@@ -357,8 +397,8 @@ class Api(BaseHTTPRequestHandler):
                 "upgrade": {"image": "ghcr.io/copperostrich/sigen-dashboard"}}
 
     def do_OPTIONS(self):
-        self._headers(204, "text/plain", {"Access-Control-Allow-Methods": "GET, OPTIONS",
-                                          "Access-Control-Allow-Headers": "*"})
+        self._headers(204, "text/plain", {"Access-Control-Allow-Methods": "GET, OPTIONS"} if
+                      (self.headers.get("Origin") or "").rstrip("/") in CORS_ORIGINS else {})
 
     def do_HEAD(self):
         """Headers only (curl -I, uptime checkers): the GET answer without its body."""
@@ -445,7 +485,9 @@ class Api(BaseHTTPRequestHandler):
                 return
             if url.path == "/remarkable/install.sh":
                 # the installer, with this collector's address filled in (as the tablet reached it)
-                host = self.headers.get("Host") or f"127.0.0.1:{HTTP_PORT}"
+                host = self.headers.get("Host") or ""
+                if not re.fullmatch(r"[A-Za-z0-9.\-]+(:\d{1,5})?|\[[0-9A-Fa-f:.]+\](:\d{1,5})?", host):
+                    host = f"127.0.0.1:{HTTP_PORT}"   # it goes into a script the tablet runs: plain names only
                 body = (WEB_DIR / "remarkable" / "install.sh").read_text().replace("__BASE__", f"http://{host}").encode()
                 self._headers(200, "text/x-shellscript; charset=utf-8", {"Content-Length": str(len(body))})
                 self.wfile.write(body)

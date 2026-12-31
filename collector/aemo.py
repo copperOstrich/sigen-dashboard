@@ -131,6 +131,18 @@ def _interval0(rows):
     return [r for r in rows if str(r.get("INTERVENTION", "0")).strip() in ("0", "")]
 
 
+def _physical(rows, key):
+    """What actually happened (demand, flows) on an intervention interval comes from the intervention
+    run (INTERVENTION=1), while the price still comes from run 0: per `key`, the highest run present."""
+    best = {}
+    for r in rows:
+        k = r.get(key)
+        run = int(str(r.get("INTERVENTION", "0")).strip() or 0)
+        if k not in best or run > best[k][0]:
+            best[k] = (run, r)
+    return [r for _, r in best.values()]
+
+
 # ------------------------------------------------------------------ fuel types
 def fuel_of(primary, descriptor="", dispatch_type=""):
     """Fuel group for a generator from AEMO's registration list, or None for loads (pumps)."""
@@ -356,7 +368,7 @@ class Aemo:
     def _read_dispatch(self, data):
         t = parse_mms(zip_lines(data), {"DISPATCH,PRICE", "DISPATCH,REGIONSUM", "DISPATCH,INTERCONNECTORRES"})
         prices = {r["REGIONID"]: r for r in _interval0(t["DISPATCH,PRICE"])}
-        sums = {r["REGIONID"]: r for r in _interval0(t["DISPATCH,REGIONSUM"])}
+        sums = {r["REGIONID"]: r for r in _physical(t["DISPATCH,REGIONSUM"], "REGIONID")}
         if self.region not in prices:
             raise AemoError(f"no {self.region} price in AEMO's dispatch file")
         rows = {}
@@ -372,7 +384,7 @@ class Aemo:
                          "net_interchange_mw": _num(s.get("NETINTERCHANGE")),
                          "apc": str(p.get("APCFLAG", "0")).strip() == "1"}
         ics = []
-        for r in _interval0(t["DISPATCH,INTERCONNECTORRES"]):
+        for r in _physical(t["DISPATCH,INTERCONNECTORRES"], "INTERCONNECTORID"):
             # limits are signed like the flow (import is negative); either can cross zero when
             # AEMO forces a link one way
             ics.append({"name": r.get("INTERCONNECTORID"), "mw": _num(r.get("MWFLOW")),

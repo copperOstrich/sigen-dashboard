@@ -203,6 +203,13 @@ SCHEMA = [
        "Blank = devices on the collector's own network. Or addresses and ranges, comma separated "
        "(192.168.1.0/24), or none to make this page read-only everywhere.", "cidrs", "",
        placeholder="the collector's own network"),
+    _s("TRUSTED_HOSTS", COLLECTOR, "Also local when opened as",
+       "Names or addresses, comma separated, that count as your home network when the dashboard is opened "
+       "with them (a Tailscale name, say). Other names that aren't local are view only.", "text", "",
+       placeholder="private addresses, single names and .local only"),
+    _s("CORS_ORIGINS", COLLECTOR, "Other sites that may read the data",
+       "Websites, comma separated (https://example.com), allowed to read the dashboard's data from a "
+       "browser. Not needed for the dashboard itself. Change in sigen.env.", "text", "", readonly=True),
     _s("HTTP_PORT", COLLECTOR, "Dashboard port", "Change in sigen.env or the container, so the dashboard "
        "can't be moved somewhere you can't reach.", "int", "8080", readonly=True),
     _s("DATA_DIR", COLLECTOR, "Data folder", "Set by the container.", "text", "", readonly=True),
@@ -461,6 +468,21 @@ def connected_networks():
             nets.append(ipaddress.ip_network(f"{dest}/{mask}", strict=False))
     except (OSError, ValueError):
         nets = None
+    # IPv6 local networks too (not link-local or loopback), so IPv6 devices at home can edit settings
+    try:
+        with open("/proc/net/ipv6_route") as f:
+            for row in f.read().splitlines():
+                c = row.split()
+                if len(c) < 10 or int(c[1], 16) in (0, 128) or int(c[4], 16) != 0:
+                    continue  # default route, host routes and routes through a gateway
+                if c[9] == "lo":
+                    continue
+                addr = ipaddress.IPv6Address(bytes.fromhex(c[0]))
+                if addr.is_link_local or addr.is_multicast:
+                    continue
+                nets = (nets or []) + [ipaddress.ip_network(f"{addr}/{int(c[1], 16)}", strict=False)]
+    except (OSError, ValueError):
+        pass
     _nets.update(at=time.time(), nets=nets)
     return nets
 

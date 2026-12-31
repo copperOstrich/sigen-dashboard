@@ -600,7 +600,8 @@ class Store:
 
     def daily(self, days):
         """Daily totals and costs for the last `days` days. A bill sets its whole period's costs: each
-        day's bought and earned amounts are scaled so the period adds up to the bill exactly (the
+        day's bought and earned amounts are scaled so the period adds up to the bill (only its share for
+        the days with readings, when the bill covers days with none; the
         range is widened to whole bills first, so a bill cut by the window is still scaled right)."""
         since = (datetime.now(TZ) - timedelta(days=days)).strftime("%Y-%m-%d")
         bills = [b for b in self.bills() if b["end"] > since]
@@ -615,7 +616,11 @@ class Store:
         period = [e for e in out if b["start"] <= e["day"] <= b["end"] and e.get("bought") is not None]
         if not period:
             return
-        for key, target, kwh in (("bought", b["energy_cost"], "import"), ("earned", b["export_credit"], "export")):
+        # a bill for days that have no readings here: only the share for the days that do is spread
+        # over them (by days), rather than the whole bill piling onto too few days
+        n = (datetime.fromisoformat(b["end"]) - datetime.fromisoformat(b["start"])).days + 1
+        share = min(1.0, len(period) / n) if n > 0 else 1.0
+        for key, target, kwh in (("bought", b["energy_cost"] * share, "import"), ("earned", b["export_credit"] * share, "export")):
             have = sum(e[key] for e in period)
             if have > 0:
                 weights = [e[key] / have for e in period]
@@ -645,6 +650,8 @@ class Store:
             bought, earned = sum(e["bought"] for e in have), sum(e["earned"] for e in have)
             srcs = sorted({e.get("cost_source") or "estimated from the bill" for e in have})
             out.append({"start": b["start"], "end": b["end"], "days": n, "days_with_data": len(have),
+                        # readings for only part of the bill's period: only that share of it is used
+                        "partial": len(have) < n,
                         "bill": {"bought": b["energy_cost"], "earned": b["export_credit"],
                                  "net": round(b["energy_cost"] - b["export_credit"], 2)}, "avg_buy_c": b.get("avg_buy_c"),
                         "data": {"bought": round(bought, 2), "earned": round(earned, 2), "net": round(bought - earned, 2)},
@@ -658,13 +665,17 @@ class Store:
             rows = self.db.execute(
                 f"SELECT day, {cols}, MAX(soc), MIN(soc), SUM(ev)/60000.0, MIN(ts), MAX(ts) FROM samples WHERE day>? "
                 "AND total_pv_kwh IS NOT NULL GROUP BY day ORDER BY day", (since,)).fetchall()
-        out, prev_max = [], None
+        out, prev_max, prev_ts = [], None, None
         names = ["pv", "load", "import", "export", "charge", "discharge"]
         for r in rows:
             entry = {"day": r[0]}
             mins, maxs = r[1:13:2], r[2:13:2]
+            # carry on from the previous day's last reading only when it's close: after a long gap
+            # with nothing filled in (collector off over a month, an inverter swap) the counters'
+            # whole jump would otherwise land on this one day, so count from this day's first reading
+            carry = prev_max is not None and prev_ts is not None and r[16] is not None and r[16] - prev_ts <= 26 * 3600
             for i, n in enumerate(names):
-                start = prev_max[i] if prev_max and prev_max[i] is not None else mins[i]
+                start = prev_max[i] if carry and prev_max[i] is not None and (maxs[i] or 0) >= prev_max[i] else mins[i]
                 entry[n] = round(max(0.0, (maxs[i] or 0) - (start or 0)), 2)
             entry["soc_max"], entry["soc_min"] = round(r[13] or 0, 1), round(r[14] or 0, 1)
             if r[15] is not None:  # the plant's load total includes the car; split it out
@@ -674,8 +685,8 @@ class Store:
             # the day (or the previous day's last one) and near its end is all it takes
             d0 = datetime.fromisoformat(r[0]).replace(tzinfo=TZ)
             d1 = (d0 + timedelta(days=1, hours=2)).replace(hour=0)
-            entry["complete"] = r[17] >= d1.timestamp() - 1800 and (r[16] <= d0.timestamp() + 1800 or prev_max is not None)
-            prev_max = maxs
+            entry["complete"] = r[17] >= d1.timestamp() - 1800 and (r[16] <= d0.timestamp() + 1800 or carry)
+            prev_max, prev_ts = maxs, r[17]
             out.append(entry)
         # days from a mySigen export fill in what the collector didn't record (before it ran, or
         # a day it only saw part of); the collector's own complete days always win

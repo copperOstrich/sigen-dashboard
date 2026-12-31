@@ -37,7 +37,8 @@
       if (editing && editing.start === b.start && editing.end === b.end) { tbl.append(billForm(b)); continue; }
       const diff = b.difference;
       tbl.append(el("tr", {},
-        el("td", {}, `${b.start} to ${b.end}`, el("div", { class: "muted small", text: `${b.days} days${b.file ? " · " + b.file : ""}` })),
+        el("td", {}, `${b.start} to ${b.end}`, el("div", { class: "muted small", text: `${b.days} days${b.file ? " · " + b.file : ""}` }),
+          b.partial ? el("div", { class: "muted small warn-text", text: `readings for ${b.days_with_data} of ${b.days} days: only that share of the bill is used` }) : null),
         el("td", { class: "num", "data-label": "Energy", text: money(b.bill.bought) }), el("td", { class: "num", "data-label": "Credit", text: money(b.bill.earned) }),
         el("td", { class: "num", "data-label": "Avg c/kWh", text: b.avg_buy_c != null ? Number(b.avg_buy_c).toFixed(2) : "" }),
         el("td", { class: "num", "data-label": "Data had", title: "What the dashboard's own data said for this period's net cost before the bill took over",

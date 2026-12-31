@@ -2,6 +2,30 @@
 
 Release notes for each tagged version. The Docker image is tagged with the same version.
 
+## 2.8.2
+
+Fixes from an independent audit of the code.
+
+- **Other websites can no longer read the dashboard's data.** The API used to allow any website
+  to read it from your browser while you were home, stored keys included. It now allows none
+  (list any you want in the new `CORS_ORIGINS`), and revealing a stored key only works from the
+  Settings page itself
+- **Opened by a public name or address, the dashboard is view only.** A port forward, or a page
+  reaching the dashboard through a look-alike name, gets the same treatment as a reverse proxy:
+  nothing can be changed and nothing identifying is sent. Names like `nas`, `*.local` and private
+  addresses work as before; add others (a Tailscale name, say) to the new `TRUSTED_HOSTS`
+- **Long gaps no longer land on one day.** After weeks with the collector off and nothing filled
+  in, the meter's whole jump was booked to the day it came back. That day now counts from its own
+  first reading
+- **Bills for days with no readings** used to pile the whole bill onto the days that did have
+  readings. Now only those days' share is used, and Settings and Money say so
+- **Grid demand and interconnector flows** come from AEMO's intervention run when it publishes
+  one, as that's what actually happened; prices still come from the pricing run
+- **Spreadsheet uploads** that would unpack to something enormous are refused before being read
+- IPv6 devices on your home network can change settings
+- The reMarkable installer only uses plain host names for the dashboard's address
+- The printable report's tables scroll sideways on a phone, and the tabs wrap on narrow screens
+
 ## 2.8.1
 
 - **The payback graph counts down to zero.** It now shows what's left to pay off, starting at the

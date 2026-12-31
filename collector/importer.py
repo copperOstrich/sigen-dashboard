@@ -58,15 +58,31 @@ def _col_index(ref):
     return n - 1
 
 
+# A spreadsheet is a zip: a small file can unpack to gigabytes (a "zip bomb"). A year of mySigen
+# history unpacks to a few MB, so anything far bigger is refused before it's read.
+XLSX_PART_MAX = 200 * 1024 * 1024
+
+
+def _xlsx_part(z, name):
+    info = z.getinfo(name)
+    if info.file_size > XLSX_PART_MAX or (info.compress_size and info.file_size / info.compress_size > 400):
+        raise ValueError(f"{name} unpacks to {info.file_size / 1e6:.0f} MB, too big to be an export")
+    with z.open(name) as f:
+        data = f.read(XLSX_PART_MAX + 1)   # don't trust the size in the header alone
+    if len(data) > XLSX_PART_MAX:
+        raise ValueError(f"{name} is too big to be an export")
+    return data
+
+
 def read_xlsx(path):
     """Rows of the first worksheet as lists of strings."""
     with zipfile.ZipFile(path) as z:
         shared = []
         if "xl/sharedStrings.xml" in z.namelist():
-            for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall("m:si", NS):
+            for si in ET.fromstring(_xlsx_part(z, "xl/sharedStrings.xml")).findall("m:si", NS):
                 shared.append("".join(t.text or "" for t in si.iter(f"{{{NS['m']}}}t")))
         sheets = sorted(n for n in z.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", n))
-        root = ET.fromstring(z.read(sheets[0]))
+        root = ET.fromstring(_xlsx_part(z, sheets[0]))
     rows = []
     for r in root.iter(f"{{{NS['m']}}}row"):
         vals = {}

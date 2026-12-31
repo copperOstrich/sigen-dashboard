@@ -661,6 +661,7 @@ body.wall-mode { overflow-x: hidden; }
 .group-head h2 { margin: 0; font-size: 17px; }
 .tabs { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .tabs:empty { display: none; }
+@media (max-width: 480px) { .tabs { flex-wrap: wrap; border-radius: 14px; } .tabs button { padding: 4px 10px; } }
 .tabs button { border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 13.5px; padding: 4px 13px; border-radius: 999px; cursor: pointer; }
 .tabs button:hover { color: var(--ink); }
 .tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); font-weight: 600; }

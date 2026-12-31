@@ -806,6 +806,76 @@ class AemoNemweb(unittest.TestCase):
         self.assertEqual(a.state["current"]["rrp"], 106.44)
 
 
+class AuditFixes(unittest.TestCase):
+    """The 2.8.2 fixes from the independent audit."""
+
+    def test_long_gap_not_booked_on_one_day(self):
+        from datetime import timedelta
+        import sigen_collector as sc
+        st = sc.Store(Path(tempfile.mkdtemp()) / "t.db")
+        tz = sc.TZ
+        base = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=60)
+
+        def day(d, pv0):
+            rows = []
+            for h in range(0, 24):
+                t = base + timedelta(days=d, hours=h)
+                pv = pv0 + h * 0.5   # 12 kWh of solar over the day
+                rows.append((int(t.timestamp()), t.date().isoformat(), 0, 0, 0, 0, 50, pv, pv, 0, 0, 0, 0))
+            return rows
+        st.insert(day(0, 1000) + day(1, 1012) + day(45, 2000))   # 44 days off with nothing filled in
+        days = {e["day"]: e["pv"] for e in st._daily_since((base - timedelta(days=1)).date().isoformat())}
+        self.assertAlmostEqual(days[(base + timedelta(days=1)).date().isoformat()], 12.0, 1)   # next day: carried on
+        self.assertLess(days[(base + timedelta(days=45)).date().isoformat()], 15)               # not ~1,000 kWh
+
+    def test_partial_bill_pro_rated(self):
+        import store as _store
+        out = [{"day": f"2026-09-{d:02d}", "bought": 2.0, "earned": 0.0, "import": 10, "export": 0} for d in range(1, 4)]
+        _store.Store._apply_bill_to(out, {"start": "2026-09-01", "end": "2026-09-30", "energy_cost": 300.0, "export_credit": 0.0})
+        self.assertAlmostEqual(sum(e["bought"] for e in out), 30.0, 2)   # 3 of 30 days: a tenth of the bill, not all $300
+        full = [{"day": f"2026-09-{d:02d}", "bought": 2.0, "earned": 0.0, "import": 10, "export": 0} for d in range(1, 31)]
+        _store.Store._apply_bill_to(full, {"start": "2026-09-01", "end": "2026-09-30", "energy_cost": 300.0, "export_credit": 0.0})
+        self.assertAlmostEqual(sum(e["bought"] for e in full), 300.0, 2)
+
+    def test_xlsx_bomb_refused(self):
+        import io as _io
+        import zipfile as _zf
+        b = _io.BytesIO()
+        with _zf.ZipFile(b, "w", _zf.ZIP_DEFLATED) as z:
+            z.writestr("xl/sharedStrings.xml", b"<sst>" + b" " * (20 * 1024 * 1024) + b"</sst>")   # compresses ~1000:1
+            z.writestr("xl/worksheets/sheet1.xml", "<worksheet/>")
+        with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as f:
+            f.write(b.getvalue())
+        with self.assertRaises(ValueError):
+            importer.read_xlsx(f.name)
+        old = importer.XLSX_PART_MAX
+        try:
+            importer.XLSX_PART_MAX = 1024
+            ok = _xlsx([["a", "b"]])
+            with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as f2:
+                f2.write(ok)
+            self.assertEqual(importer.read_xlsx(f2.name), [])   # a normal small file still reads (sheet1 is empty)
+        finally:
+            importer.XLSX_PART_MAX = old
+
+    def test_aemo_physical_from_intervention_run(self):
+        rows = [{"REGIONID": "NSW1", "INTERVENTION": "0", "TOTALDEMAND": "100"},
+                {"REGIONID": "NSW1", "INTERVENTION": "1", "TOTALDEMAND": "120"},
+                {"REGIONID": "QLD1", "INTERVENTION": "0", "TOTALDEMAND": "50"}]
+        got = {r["REGIONID"]: r["TOTALDEMAND"] for r in aemo._physical(rows, "REGIONID")}
+        self.assertEqual(got, {"NSW1": "120", "QLD1": "50"})
+
+    def test_trusted_host(self):
+        import api
+        t = api.trusted_host
+        for ok in ("192.168.1.20", "192.168.1.20:8080", "10.0.0.5", "127.0.0.1:80", "localhost:8080", "[::1]:80",
+                   "[fe80::1]", "nas", "nas.local:80", "sigen.lan", "box.home.arpa"):
+            self.assertTrue(t(ok), ok)
+        for bad in ("", "evil.example", "evil.example:80", "1.1.1.1", "8.8.8.8:80", "dash.example.com",
+                    "100.64.1.2", "x.local.evil.com"):
+            self.assertFalse(t(bad), bad)
+
+
 class Versions(unittest.TestCase):
     """The dashboard's version and the newest changelog entry match."""
 

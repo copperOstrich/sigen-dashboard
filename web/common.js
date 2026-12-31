@@ -60,8 +60,8 @@
     }).catch(() => {});
   }, 0);
 
-  S.fetchJSON = async function (path) {
-    const res = await fetch(S.apiBase() + path, { cache: "no-store" });
+  S.fetchJSON = async function (path, opts) {
+    const res = await fetch(S.apiBase() + path, { cache: "no-store", ...(opts || {}) });
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
     return res.json();
   };

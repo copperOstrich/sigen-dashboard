@@ -239,6 +239,41 @@ def main():
             if e.code != 403:
                 failures.append(f"/api/debug through a proxy got {e.code}, not 403")
         print("  ok   through a proxy: no serial, addresses, location, car, stations or setting values")
+        # other websites can't read the API from a visitor's browser (no open CORS)
+        with urllib.request.urlopen(urllib.request.Request(base + "/api/live", headers={"Origin": "https://evil.example"}), timeout=10) as r:
+            if r.headers.get("Access-Control-Allow-Origin"):
+                failures.append(f"another site was allowed to read the API: {r.headers.get('Access-Control-Allow-Origin')}")
+        print("  ok   other websites can't read the API")
+        # reached by a public name or address (a port forward, DNS rebinding): view only, like a proxy
+        evil = {"Host": "evil.example"}
+        with urllib.request.urlopen(urllib.request.Request(base + "/api/settings", headers=evil), timeout=10) as r:
+            st = json.loads(r.read())
+        if st.get("editable"):
+            failures.append("settings were editable under a public host name")
+        with urllib.request.urlopen(urllib.request.Request(base + "/api/live", headers=evil), timeout=10) as r:
+            if json.loads(r.read()).get("target"):
+                failures.append("the inverter's address was sent under a public host name")
+        print("  ok   under a public host name the dashboard is view only and redacted")
+        # revealing a secret needs the page's own request: the header, and not from another site
+        for hdrs, why in (({}, "without the reveal header"),
+                          ({"X-Sigen-Reveal": "1", "Sec-Fetch-Site": "cross-site"}, "from another site"),
+                          ({"X-Sigen-Reveal": "1", "Origin": "http://evil.example"}, "with a foreign Origin")):
+            try:
+                urllib.request.urlopen(urllib.request.Request(base + "/api/settings?reveal=SIGEN_HOST", headers=hdrs), timeout=10)
+                failures.append(f"a secret was revealed {why}")
+            except urllib.error.HTTPError as e:
+                if e.code != 403:
+                    failures.append(f"reveal {why} got {e.code}, not 403")
+        with urllib.request.urlopen(urllib.request.Request(base + "/api/settings?reveal=SIGEN_HOST",
+                                                           headers={"X-Sigen-Reveal": "1", "Sec-Fetch-Site": "same-origin"}), timeout=10) as r:
+            if "value" not in json.loads(r.read()):
+                failures.append("the settings page's own reveal didn't work")
+        print("  ok   secrets are revealed only to the settings page itself")
+        # the reMarkable installer only takes plain host names
+        with urllib.request.urlopen(urllib.request.Request(base + "/remarkable/install.sh", headers={"Host": "x\";touch PWNED_MARK;\""}), timeout=10) as r:
+            if b"PWNED_MARK" in r.read():
+                failures.append("the installer echoed an unsafe Host header")
+        print("  ok   the reMarkable installer ignores unsafe host names")
         for path in ("/", "/api/live"):
             with urllib.request.urlopen(urllib.request.Request(base + path, method="HEAD"), timeout=10) as r:
                 if r.status != 200 or r.read():

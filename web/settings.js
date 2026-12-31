@@ -67,7 +67,7 @@
       if (!disabled) {
         if (e.set && !cleared) ctl.append(el("button", { class: "small-btn", type: "button", text: shown != null ? "Hide" : "Show", onclick: async () => {
           if (shown != null) { delete revealed[e.key]; return render(); }
-          try { revealed[e.key] = (await S.fetchJSON(`/api/settings?reveal=${encodeURIComponent(e.key)}`)).value; } catch (err) { /* not allowed */ }
+          try { revealed[e.key] = (await S.fetchJSON(`/api/settings?reveal=${encodeURIComponent(e.key)}`, { headers: { "X-Sigen-Reveal": "1" } })).value; } catch (err) { /* not allowed */ }
           render();
         } }));
         ctl.append(el("button", { class: "small-btn", type: "button", text: e.set ? "Replace" : "Add", onclick: () => { replacing.add(e.key); render(); $(id)?.focus(); } }));

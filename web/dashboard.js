@@ -401,7 +401,9 @@
         (wf ? ` "+ fuel": the same, but the car's ${wf.car_kwh} kWh counted against the ${wf.fuel === "DIESEL" ? "diesel" : "petrol"} ${wf.car} would have burnt instead of grid power` +
           ` (${money$(wf.fuel_extra)} more against ${me}'s prices` + (sf ? `, ${money$(sf.fuel_extra)} against the ${sd.plan}` : "") + " so far)." : "") +
         (pb.imported_days ? ` ${pb.imported_days} days come from a mySigen export, priced from ${me}'s bills or daily prices` +
-          (pb.previous_days ? ` (the ${pb.previous_days} days before you joined ${me} are on the ${pb.previous_plan} in both views: an estimate)` : "") + "." : "") }));
+          (pb.previous_days ? ` (the ${pb.previous_days} days before you joined ${me} are on the ${pb.previous_plan} in both views: an estimate)` : "") + "." : "") +
+        ((d.partial_bills || []).length ? ` ${d.partial_bills.length === 1 ? "A bill covers" : d.partial_bills.length + " bills cover"} days with no readings` +
+          ` (${d.partial_bills.map(b => `${b.start} to ${b.end}: ${b.days_with_data} of ${b.days} days`).join("; ")}), so only the share for the days with data is counted.` : "") }));
     }
 
   }

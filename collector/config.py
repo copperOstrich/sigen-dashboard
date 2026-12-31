@@ -48,7 +48,7 @@ def load_settings_file():
 
 SETTINGS_PATH = load_settings_file()
 
-VERSION = "2.8.1"
+VERSION = "2.8.2"
 ENV = os.environ.get
 SIMULATE = ENV("SIGEN_SIMULATE", "0") == "1"
 HOST = ENV("SIGEN_HOST", "")
@@ -73,6 +73,12 @@ AEMO_ENABLED = ENV("AEMO_ENABLED", "1") != "0"
 AEMO_SIMULATE = ENV("AEMO_SIMULATE", "0") == "1"
 CHARGER_SETTING = (ENV("SIGEN_CHARGER_UNIT", "") or "auto").strip()
 SETTINGS_EDIT_FROM = ENV("SETTINGS_EDIT_FROM", "") or ""
+# Host names the dashboard is opened by on the home network, besides private IP addresses and local
+# names (localhost, single words, .local, .lan, .home, .internal, .home.arpa). Opened by any other name
+# it is view only with identifying details left out, as through a public address. Comma separated.
+TRUSTED_HOSTS = [h.strip().lower() for h in (ENV("TRUSTED_HOSTS", "") or "").split(",") if h.strip()]
+# Other sites allowed to read the API from a browser (CORS), such as a page of your own. Blank: none.
+CORS_ORIGINS = [o.strip().rstrip("/") for o in (ENV("CORS_ORIGINS", "") or "").split(",") if o.strip()]
 def _env_num(name, default):
     v = (ENV(name, "") or "").strip()
     if not v:

@@ -35,6 +35,8 @@ Configuration (environment variables):
                         plant = charger has no Modbus address, use the inverter's figures only
   SETTINGS_EDIT_FROM    who may change settings from the dashboard: blank = the collector's own
                         network; or addresses/ranges, comma separated; or none
+  TRUSTED_HOSTS         extra names/addresses that count as local when the dashboard is opened with them
+  CORS_ORIGINS          other websites allowed to read the API from a browser (default none)
 
 Most settings can be changed on the dashboard's Settings page (settings.py), which writes
 sigen.env and restarts this process in place.

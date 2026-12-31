@@ -306,6 +306,12 @@ class Money:
                               "imported_days": sum(1 for d in window if d.get("imported"))}
 
         out["spikes"] = self.spikes(priced)
+        # bills covering days with no readings: only their share for the days with data is counted
+        try:
+            out["partial_bills"] = [{"start": b["start"], "end": b["end"], "days": b["days"], "days_with_data": b["days_with_data"]}
+                                    for b in self.store.bill_check() if b.get("partial") and b["days_with_data"]]
+        except Exception:
+            out["partial_bills"] = []
 
         # ---- payback (energy only: supply charges are paid with or without solar)
         if self.system_cost:
